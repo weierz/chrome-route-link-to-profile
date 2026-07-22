@@ -5,6 +5,8 @@ Profile Traffic Control routes web links to the local Google Chrome profile wher
 - A macOS menu-bar app that owns the rules and handles links from Mail, Slack, Notion, Terminal, and other desktop apps.
 - A Manifest V3 Chrome extension that catches matched links clicked inside Chrome and forwards them to the app.
 
+The extension does not require Profile Traffic Control to be the default browser. Making the app the HTTP/HTTPS handler is optional and is needed only for automatic routing from apps outside Chrome.
+
 Everything stays on the Mac. The project has no analytics, account system, or network service.
 
 ## Current MVP
@@ -42,7 +44,7 @@ bash scripts/test-swift.sh
 1. Build the project.
 2. Move `dist/Profile Traffic Control.app` into `/Applications` before opening it. The native-host registration records the app's absolute location.
 3. Open the app. It appears in the menu bar and installs its Chrome native-messaging manifest for the current macOS user.
-4. Click **Make Default Link Handler** if links arriving from other desktop apps should be routed automatically.
+4. Optionally click **Route Links from Other Apps** if links arriving from Mail, Slack, Notion, and other desktop apps should be routed automatically. macOS will treat Profile Traffic Control as the default HTTP/HTTPS handler; Chrome remains the browser that ultimately opens each link.
 5. Add routes, order them from most specific to least specific, and click **Save Changes**.
 
 The app writes only these user files:
@@ -69,6 +71,7 @@ Chrome displays a broad website-access warning because automatic link routing re
 ## Behavior
 
 - Rules are evaluated top to bottom; the first enabled match wins.
+- Handling an incoming web link is silent; the rules window opens only from the menu-bar command or the extension popup.
 - `Contains` performs a case-insensitive literal comparison against the full URL.
 - `Equals` normalizes and compares a complete HTTP(S) URL.
 - A link already targeting the current Chrome profile opens normally without leaving Chrome.
@@ -101,4 +104,4 @@ bun run test              # run TypeScript and Swift harnesses
 - Cross-profile openings are controlled by Chrome and may focus the destination profile even when the source gesture requested a background tab.
 - The app must remain at the location where it registered the native host. Reopen it after moving it to update that registration.
 
-To uninstall, first select another default browser in macOS, remove the extension from each Chrome profile, then delete the app. The local configuration and native-host manifest can be removed separately if they are no longer wanted.
+To uninstall, first select another default browser in macOS if you enabled routing from other apps, remove the extension from each Chrome profile, then delete the app. The local configuration and native-host manifest can be removed separately if they are no longer wanted.

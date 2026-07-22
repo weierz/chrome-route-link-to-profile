@@ -13,10 +13,5 @@ struct ProfileTrafficControlApp: App {
             Label("Profile Traffic Control", systemImage: model.config.enabled ? "arrow.triangle.branch" : "pause.circle")
         }
         .menuBarExtraStyle(.window)
-
-        Window("Profile Traffic Control", id: "rules") {
-            ContentView(model: model)
-        }
-        .defaultSize(width: 860, height: 680)
     }
 }

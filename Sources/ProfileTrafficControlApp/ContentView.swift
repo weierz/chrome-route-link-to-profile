@@ -70,9 +70,9 @@ struct ContentView: View {
     private var statusStrip: some View {
         HStack(spacing: 18) {
             statusPill(
-                title: model.isDefaultHandler ? "Default handler" : "Not default",
-                systemImage: model.isDefaultHandler ? "checkmark.circle.fill" : "exclamationmark.circle.fill",
-                color: model.isDefaultHandler ? .green : .orange
+                title: model.isDefaultHandler ? "Other apps connected" : "Chrome clicks only",
+                systemImage: model.isDefaultHandler ? "checkmark.circle.fill" : "info.circle.fill",
+                color: model.isDefaultHandler ? .green : .secondary
             )
             statusPill(
                 title: model.nativeHostInstalled ? "Extension bridge ready" : "Bridge unavailable",
@@ -86,10 +86,11 @@ struct ContentView: View {
             )
             Spacer()
             if !model.isDefaultHandler {
-                Button("Make Default Link Handler") {
+                Button("Route Links from Other Apps") {
                     model.requestDefaultHandler()
                 }
                 .buttonStyle(.borderedProminent)
+                .help("Optional: make this app the HTTP/HTTPS handler for links from Mail, Slack, Notion, and other apps")
             } else {
                 Button("Recheck") {
                     model.refreshDefaultHandlerStatus()

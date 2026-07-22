@@ -1,4 +1,5 @@
 import AppKit
+import RouterCore
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -8,6 +9,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        AppModel.shared.routeIncoming(urls)
+        var webURLs: [URL] = []
+
+        for url in urls {
+            switch IncomingURLDispatcher.action(for: url) {
+            case .showRules:
+                RulesWindowController.shared.show()
+            case let .route(webURL):
+                webURLs.append(webURL)
+            case .ignore:
+                break
+            }
+        }
+
+        if !webURLs.isEmpty {
+            AppModel.shared.routeIncoming(webURLs)
+        }
     }
 }

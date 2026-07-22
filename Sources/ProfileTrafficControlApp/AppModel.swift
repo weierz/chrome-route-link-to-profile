@@ -159,7 +159,7 @@ final class AppModel: ObservableObject {
                         self.errorMessage = httpsError?.localizedDescription
                         self.refreshDefaultHandlerStatus()
                         if httpsError == nil {
-                            self.statusMessage = "Default link handler enabled"
+                            self.statusMessage = "Links from other apps enabled"
                         }
                     }
                 }

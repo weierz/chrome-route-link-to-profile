@@ -3,7 +3,6 @@ import SwiftUI
 
 struct MenuBarView: View {
     @ObservedObject var model: AppModel
-    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -30,13 +29,12 @@ struct MenuBarView: View {
             )
 
             Button("Open Routing Rules…") {
-                openWindow(id: "rules")
-                NSApplication.shared.activate(ignoringOtherApps: true)
+                RulesWindowController.shared.show()
             }
             .keyboardShortcut(",", modifiers: .command)
 
             if !model.isDefaultHandler {
-                Button("Make Default Link Handler") {
+                Button("Route Links from Other Apps…") {
                     model.requestDefaultHandler()
                 }
             }

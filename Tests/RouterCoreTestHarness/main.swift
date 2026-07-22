@@ -31,6 +31,7 @@ struct RouterCoreTestHarness {
             ("Chrome profile discovery", testProfileDiscovery),
             ("native message framing", testNativeMessageFraming),
             ("safe Chrome arguments", testChromeLaunchArguments),
+            ("incoming URL dispatch", testIncomingURLDispatch),
         ]
 
         var failures = 0
@@ -147,6 +148,26 @@ struct RouterCoreTestHarness {
         } catch ChromeLauncherError.invalidProfileDirectory {
             // Expected.
         }
+    }
+
+    private static func testIncomingURLDispatch() throws {
+        let webURL = try requiredURL("https://example.com/path")
+        try expect(
+            IncomingURLDispatcher.action(for: webURL) == .route(webURL),
+            "HTTP links should be routed without showing the rules window."
+        )
+        try expect(
+            IncomingURLDispatcher.action(for: requiredURL("profiletrafficcontrol://rules")) == .showRules,
+            "The explicit rules URL should show the rules window."
+        )
+        try expect(
+            IncomingURLDispatcher.action(for: requiredURL("profiletrafficcontrol://unknown")) == .ignore,
+            "Unknown app URLs should be ignored."
+        )
+        try expect(
+            IncomingURLDispatcher.action(for: requiredURL("file:///tmp/example")) == .ignore,
+            "Non-web URLs should be ignored."
+        )
     }
 
     private static func expect(_ condition: @autoclosure () throws -> Bool, _ message: String) throws {
