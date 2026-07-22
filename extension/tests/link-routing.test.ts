@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test";
 import {
   dispositionForClick,
   isSameDocumentFragment,
+  shouldCloseSourceAfterRoute,
   shouldPreserveNativeClick,
+  shouldReplaceLastProfileTab,
 } from "../src/shared/link-routing";
 
 const normalClick = {
@@ -27,6 +29,18 @@ describe("link click semantics", () => {
   test("treats shift and blank targets as foreground tabs", () => {
     expect(dispositionForClick({ ...normalClick, shiftKey: true })).toBe("new-foreground-tab");
     expect(dispositionForClick({ ...normalClick, target: "_blank" })).toBe("new-foreground-tab");
+  });
+
+  test("closes only a successfully routed current-tab source", () => {
+    expect(shouldCloseSourceAfterRoute("current-tab")).toBe(true);
+    expect(shouldCloseSourceAfterRoute("new-background-tab")).toBe(false);
+    expect(shouldCloseSourceAfterRoute("new-foreground-tab")).toBe(false);
+  });
+
+  test("replaces the source only when it is the profile's last tab", () => {
+    expect(shouldReplaceLastProfileTab(42, [42])).toBe(true);
+    expect(shouldReplaceLastProfileTab(42, [42, 43])).toBe(false);
+    expect(shouldReplaceLastProfileTab(42, [43])).toBe(false);
   });
 
   test("does not take over option-click or named frames", () => {

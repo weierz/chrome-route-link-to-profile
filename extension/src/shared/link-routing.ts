@@ -15,6 +15,14 @@ export function dispositionForClick(click: ClickShape): LinkDisposition {
   return "current-tab";
 }
 
+export function shouldCloseSourceAfterRoute(disposition: LinkDisposition): boolean {
+  return disposition === "current-tab";
+}
+
+export function shouldReplaceLastProfileTab(sourceTabId: number, openTabIds: number[]): boolean {
+  return openTabIds.length === 1 && openTabIds[0] === sourceTabId;
+}
+
 export function shouldPreserveNativeClick(click: ClickShape): boolean {
   if (click.altKey) return true;
   if (click.button < 0 || click.button > 1) return true;

@@ -29,13 +29,20 @@ struct ProfileTrafficControlNativeHost {
         switch request.operation {
         case "health":
             _ = try store.load()
-            return NativeResponse(ok: true, appVersion: "0.1.1")
+            return NativeResponse(ok: true, appVersion: "0.1.8")
 
         case "listProfiles":
             return NativeResponse(ok: true, profiles: try discovery.profiles())
 
         case "getRuleSnapshot":
             return NativeResponse(ok: true, snapshot: RuleSnapshot(config: try store.load()))
+
+        case "identifyProfile":
+            let profile = try discovery.profile(
+                matchingAccountId: request.profileAccountId,
+                email: request.profileAccountEmail
+            )
+            return NativeResponse(ok: true, profileDirectory: profile?.directory)
 
         case "routeUrl":
             guard

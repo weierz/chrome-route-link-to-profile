@@ -1,0 +1,93 @@
+import { describe, expect, test } from "bun:test";
+import {
+  buildNavigationRoutingRules,
+  originalURLFromRoutePage,
+} from "../src/shared/navigation-routing";
+import type { RuleSnapshot } from "../src/shared/types";
+
+const routePageURL = "chrome-extension://extension-id/route.html";
+const snapshot: RuleSnapshot = {
+  schemaVersion: 1,
+  revision: 1,
+  enabled: true,
+  rules: [
+    {
+      id: "specific",
+      name: "Specific",
+      enabled: true,
+      matchType: "equals",
+      pattern: "https://example.com/report",
+      targetProfileDirectory: "Profile 2",
+    },
+    {
+      id: "broad",
+      name: "Broad",
+      enabled: true,
+      matchType: "contains",
+      pattern: "example.com",
+      targetProfileDirectory: "Profile 2",
+    },
+    {
+      id: "same-profile",
+      name: "Same profile",
+      enabled: true,
+      matchType: "contains",
+      pattern: "internal.example",
+      targetProfileDirectory: "Default",
+    },
+  ],
+};
+
+describe("top-level navigation routing", () => {
+  test("builds ordered redirect and same-profile allow rules", () => {
+    const rules = buildNavigationRoutingRules(snapshot, "Default", routePageURL);
+    expect(rules).toHaveLength(3);
+    expect(rules[0].priority).toBeGreaterThan(rules[1].priority);
+    expect(rules.every((rule) => rule.condition.resourceTypes[0] === "main_frame")).toBe(true);
+    expect(rules.every((rule) => rule.condition.requestMethods[0] === "get")).toBe(true);
+    expect(rules[2].action.type).toBe("allow");
+  });
+
+  test("a first same-profile match suppresses later redirects", () => {
+    const firstMatchSnapshot: RuleSnapshot = {
+      ...snapshot,
+      rules: [
+        { ...snapshot.rules[1], id: "stay", targetProfileDirectory: "Default" },
+        { ...snapshot.rules[1], id: "leave", targetProfileDirectory: "Profile 2" },
+      ],
+    };
+    const rules = buildNavigationRoutingRules(firstMatchSnapshot, "Default", routePageURL);
+    expect(rules[0].action.type).toBe("allow");
+    expect(rules[0].priority).toBeGreaterThan(rules[1].priority);
+  });
+
+  test("mirrors exact and case-insensitive contains matching", () => {
+    const rules = buildNavigationRoutingRules(snapshot, "Default", routePageURL);
+    expect(new RegExp(rules[0].condition.regexFilter, "i").test("https://example.com/report")).toBe(true);
+    expect(new RegExp(rules[0].condition.regexFilter, "i").test("https://example.com/report/extra")).toBe(false);
+    expect(new RegExp(rules[1].condition.regexFilter, "i").test("https://EXAMPLE.COM/other")).toBe(true);
+    expect(rules[0].condition.isUrlFilterCaseSensitive).toBe(true);
+    expect(rules[1].condition.isUrlFilterCaseSensitive).toBe(false);
+  });
+
+  test("escapes regex characters in literal patterns", () => {
+    const literalSnapshot: RuleSnapshot = {
+      ...snapshot,
+      rules: [{ ...snapshot.rules[1], pattern: "example.com/a+b?c" }],
+    };
+    const [rule] = buildNavigationRoutingRules(literalSnapshot, "Default", routePageURL);
+    expect(new RegExp(rule.condition.regexFilter, "i").test("https://example.com/a+b?c=1")).toBe(true);
+    expect(new RegExp(rule.condition.regexFilter, "i").test("https://example.com/abbbc=1")).toBe(false);
+  });
+
+  test("disables interception when routing or binding is unavailable", () => {
+    expect(buildNavigationRoutingRules({ ...snapshot, enabled: false }, "Default", routePageURL)).toEqual([]);
+    expect(buildNavigationRoutingRules(snapshot, null, routePageURL)).toEqual([]);
+  });
+
+  test("recovers the complete original URL from the handoff page", () => {
+    const original = "https://example.com/path?first=1&second=2";
+    expect(originalURLFromRoutePage(`${routePageURL}?url=${original}`, routePageURL)).toBe(original);
+    expect(originalURLFromRoutePage(`${routePageURL}?url=not-a-url`, routePageURL)).toBeNull();
+  });
+});

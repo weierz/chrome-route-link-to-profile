@@ -22,10 +22,18 @@ export interface ChromeProfile {
 }
 
 export interface NativeRequest {
-  operation: "health" | "listProfiles" | "getRuleSnapshot" | "routeUrl" | "openApp";
+  operation:
+    | "health"
+    | "listProfiles"
+    | "getRuleSnapshot"
+    | "identifyProfile"
+    | "routeUrl"
+    | "openApp";
   url?: string;
   sourceProfileDirectory?: string;
   targetProfileDirectory?: string;
+  profileAccountId?: string;
+  profileAccountEmail?: string;
 }
 
 export interface NativeResponse {
@@ -36,6 +44,7 @@ export interface NativeResponse {
   routed?: boolean;
   reason?: string;
   targetProfileDirectory?: string;
+  profileDirectory?: string;
   appVersion?: string;
 }
 
@@ -56,6 +65,7 @@ export type RuntimeMessage =
   | { type: "REFRESH" }
   | { type: "SET_PROFILE_BINDING"; profileDirectory: string }
   | { type: "OPEN_APP" }
+  | { type: "ROUTE_NAVIGATION"; url: string }
   | {
       type: "ROUTE_URL";
       url: string;

@@ -46,7 +46,9 @@ function render(status: ExtensionStatus): void {
     : "Never";
 
   if (status.lastError) setMessage(status.lastError, "error");
-  else if (!status.profileBinding) setMessage("Choose which local Chrome profile this extension belongs to.");
+  else if (!status.profileBinding) {
+    setMessage("Couldn’t identify this Chrome profile automatically. Choose it once.");
+  }
   else if (!status.snapshot?.enabled) setMessage("Routing is paused in the macOS app.");
   else setMessage("Ready to route matching links.", "success");
 }
@@ -68,7 +70,7 @@ async function bindProfile(profileDirectory: string): Promise<void> {
       profileDirectory,
     });
     render(status);
-    setMessage("This Chrome profile is now connected.", "success");
+    setMessage("Chrome profile selection updated.", "success");
   } catch (error) {
     setMessage(error instanceof Error ? error.message : "Could not bind this profile.", "error");
   }

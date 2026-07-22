@@ -29,6 +29,7 @@ struct RouterCoreTestHarness {
             ("exact URL normalization", testEqualsNormalizesURL),
             ("configuration persistence", testConfigStore),
             ("Chrome profile discovery", testProfileDiscovery),
+            ("Chrome profile identity matching", testProfileIdentityMatching),
             ("native message framing", testNativeMessageFraming),
             ("safe Chrome arguments", testChromeLaunchArguments),
             ("incoming URL dispatch", testIncomingURLDispatch),
@@ -107,8 +108,16 @@ struct RouterCoreTestHarness {
         let localState: [String: Any] = [
             "profile": [
                 "info_cache": [
-                    "Default": ["name": "Personal", "user_name": "private@example.com"],
-                    "Profile 2": ["name": "Work", "user_name": "work@example.com"],
+                    "Default": [
+                        "name": "Personal",
+                        "gaia_id": "gaia-personal",
+                        "user_name": "private@example.com",
+                    ],
+                    "Profile 2": [
+                        "name": "Work",
+                        "gaia_id": "gaia-work",
+                        "user_name": "work@example.com",
+                    ],
                 ],
             ],
         ]
@@ -120,6 +129,53 @@ struct RouterCoreTestHarness {
                 ChromeProfile(directory: "Profile 2", displayName: "Work"),
             ],
             "Profiles were not parsed or sorted correctly."
+        )
+    }
+
+    private static func testProfileIdentityMatching() throws {
+        let temporaryRoot = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: temporaryRoot) }
+        let paths = testPaths(root: temporaryRoot)
+        for directory in ["Default", "Profile 2", "Profile 3"] {
+            try FileManager.default.createDirectory(
+                at: paths.chromeUserDataDirectory.appendingPathComponent(directory),
+                withIntermediateDirectories: true
+            )
+        }
+        let localState: [String: Any] = [
+            "profile": [
+                "info_cache": [
+                    "Default": [
+                        "name": "Personal",
+                        "gaia_id": "gaia-personal",
+                        "user_name": "private@example.com",
+                    ],
+                    "Profile 2": [
+                        "name": "Work",
+                        "gaia_id": "gaia-work",
+                        "user_name": "shared@example.com",
+                    ],
+                    "Profile 3": [
+                        "name": "Other Work",
+                        "gaia_id": "gaia-other-work",
+                        "user_name": "shared@example.com",
+                    ],
+                ],
+            ],
+        ]
+        try JSONSerialization.data(withJSONObject: localState).write(to: paths.chromeLocalStateURL)
+        let discovery = ProfileDiscovery(paths: paths)
+        try expect(
+            try discovery.profile(matchingAccountId: "gaia-work", email: nil)?.directory == "Profile 2",
+            "A unique Chrome account ID should identify its profile."
+        )
+        try expect(
+            try discovery.profile(matchingAccountId: nil, email: "PRIVATE@EXAMPLE.COM")?.directory == "Default",
+            "Email fallback should be case-insensitive."
+        )
+        try expect(
+            try discovery.profile(matchingAccountId: nil, email: "shared@example.com") == nil,
+            "An ambiguous identity must not bind a profile."
         )
     }
 

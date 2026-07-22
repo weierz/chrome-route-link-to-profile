@@ -31,12 +31,15 @@ await Promise.all([
   bundle("background.ts", "esm"),
   bundle("content.ts", "iife"),
   bundle("popup.ts", "iife"),
+  bundle("route.ts", "iife"),
 ]);
 
 await Promise.all([
   copyFile(join(root, "extension", "manifest.json"), join(output, "manifest.json")),
   copyFile(join(root, "extension", "popup.html"), join(output, "popup.html")),
   copyFile(join(root, "extension", "popup.css"), join(output, "popup.css")),
+  copyFile(join(root, "extension", "route.html"), join(output, "route.html")),
+  copyFile(join(root, "extension", "route.css"), join(output, "route.css")),
   ...[16, 48, 128].map((size) =>
     copyFile(
       join(root, "extension", "icons", `icon-${size}.png`),

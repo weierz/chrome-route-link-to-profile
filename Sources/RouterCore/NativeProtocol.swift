@@ -5,17 +5,23 @@ public struct NativeRequest: Codable, Sendable {
     public let url: String?
     public let sourceProfileDirectory: String?
     public let targetProfileDirectory: String?
+    public let profileAccountId: String?
+    public let profileAccountEmail: String?
 
     public init(
         operation: String,
         url: String? = nil,
         sourceProfileDirectory: String? = nil,
-        targetProfileDirectory: String? = nil
+        targetProfileDirectory: String? = nil,
+        profileAccountId: String? = nil,
+        profileAccountEmail: String? = nil
     ) {
         self.operation = operation
         self.url = url
         self.sourceProfileDirectory = sourceProfileDirectory
         self.targetProfileDirectory = targetProfileDirectory
+        self.profileAccountId = profileAccountId
+        self.profileAccountEmail = profileAccountEmail
     }
 }
 
@@ -27,6 +33,7 @@ public struct NativeResponse: Codable, Sendable {
     public let routed: Bool?
     public let reason: String?
     public let targetProfileDirectory: String?
+    public let profileDirectory: String?
     public let appVersion: String?
 
     public init(
@@ -37,6 +44,7 @@ public struct NativeResponse: Codable, Sendable {
         routed: Bool? = nil,
         reason: String? = nil,
         targetProfileDirectory: String? = nil,
+        profileDirectory: String? = nil,
         appVersion: String? = nil
     ) {
         self.ok = ok
@@ -46,6 +54,7 @@ public struct NativeResponse: Codable, Sendable {
         self.routed = routed
         self.reason = reason
         self.targetProfileDirectory = targetProfileDirectory
+        self.profileDirectory = profileDirectory
         self.appVersion = appVersion
     }
 

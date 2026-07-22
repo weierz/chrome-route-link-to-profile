@@ -1,0 +1,78 @@
+import { isSupportedWebURL, normalizedURLString } from "./matcher";
+import type { RuleSnapshot } from "./types";
+
+export interface NavigationRoutingRule {
+  id: number;
+  priority: number;
+  action:
+    | { type: "redirect"; redirect: { regexSubstitution: string } }
+    | { type: "allow" };
+  condition: {
+    regexFilter: string;
+    isUrlFilterCaseSensitive: boolean;
+    resourceTypes: ["main_frame"];
+    requestMethods: ["get"];
+  };
+}
+
+const MAX_NAVIGATION_RULES = 5_000;
+
+function escapedRegexLiteral(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function regexForRule(matchType: "contains" | "equals", pattern: string): string | null {
+  const trimmed = pattern.trim();
+  if (!trimmed) return null;
+  if (matchType === "contains") {
+    return `^(https?://.*${escapedRegexLiteral(trimmed)}.*)$`;
+  }
+  const normalized = normalizedURLString(trimmed);
+  return normalized ? `^(${escapedRegexLiteral(normalized)})$` : null;
+}
+
+export function buildNavigationRoutingRules(
+  snapshot: RuleSnapshot | null,
+  profileBinding: string | null,
+  routePageURL: string,
+): NavigationRoutingRule[] {
+  if (!snapshot?.enabled || !profileBinding) return [];
+
+  const rules: NavigationRoutingRule[] = [];
+  for (const [index, rule] of snapshot.rules.entries()) {
+    if (rules.length >= MAX_NAVIGATION_RULES) break;
+    if (!rule.enabled) continue;
+    const regexFilter = regexForRule(rule.matchType, rule.pattern);
+    if (!regexFilter) continue;
+    rules.push({
+      id: index + 1,
+      priority: snapshot.rules.length - index,
+      action: rule.targetProfileDirectory === profileBinding
+        ? { type: "allow" }
+        : {
+            type: "redirect",
+            redirect: { regexSubstitution: `${routePageURL}?url=\\1` },
+          },
+      condition: {
+        regexFilter,
+        isUrlFilterCaseSensitive: rule.matchType === "equals",
+        resourceTypes: ["main_frame"],
+        requestMethods: ["get"],
+      },
+    });
+  }
+  return rules;
+}
+
+export function originalURLFromRoutePage(locationHref: string, routePageURL: string): string | null {
+  const prefix = `${routePageURL}?url=`;
+  if (!locationHref.startsWith(prefix)) return null;
+  const rawValue = locationHref.slice(prefix.length);
+  if (isSupportedWebURL(rawValue)) return new URL(rawValue).href;
+  try {
+    const decoded = decodeURIComponent(rawValue);
+    return isSupportedWebURL(decoded) ? new URL(decoded).href : null;
+  } catch {
+    return null;
+  }
+}

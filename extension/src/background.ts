@@ -1,4 +1,7 @@
+import { shouldCloseSourceAfterRoute, shouldReplaceLastProfileTab } from "./shared/link-routing";
 import { findMatchingRule, isSupportedWebURL } from "./shared/matcher";
+import { buildNavigationRoutingRules } from "./shared/navigation-routing";
+import { resolveProfileBinding } from "./shared/profile-binding";
 import { isChromeProfile, isNativeResponse, isRuleSnapshot } from "./shared/protocol";
 import type {
   ChromeProfile,
@@ -13,6 +16,11 @@ import type {
 
 const NATIVE_HOST = "dev.profiletrafficcontrol.nativehost";
 const REFRESH_ALARM = "profile-traffic-control-refresh";
+const NAVIGATION_BYPASS_PREFIX = "navigationBypass:";
+const PENDING_CLOSED_ROUTE_PREFIX = "pendingClosedRoute:";
+const NAVIGATION_BYPASS_RULE_BASE = 1_000_000;
+const NAVIGATION_BYPASS_PRIORITY = 1_000_000;
+const SESSION_ROUTE_TTL_MS = 60_000;
 const STORAGE_KEYS = {
   profileBinding: "profileBinding",
   profiles: "profiles",
@@ -21,6 +29,20 @@ const STORAGE_KEYS = {
   lastError: "lastError",
   lastSyncAt: "lastSyncAt",
 } as const;
+
+interface NavigationBypassRecord {
+  ruleId: number;
+  expiresAt: number;
+}
+
+interface PendingClosedRouteRecord {
+  url: string;
+  sourceProfileDirectory: string;
+  targetProfileDirectory: string;
+  sourceWindowId?: number;
+  replacementTabId?: number;
+  expiresAt: number;
+}
 
 async function sendNative(request: NativeRequest): Promise<NativeResponse> {
   const value: unknown = await chrome.runtime.sendNativeMessage(NATIVE_HOST, request);
@@ -39,6 +61,287 @@ async function updateActionStatus(): Promise<void> {
   await chrome.action.setBadgeText({ text: ready ? "" : "!" });
 }
 
+async function clearNavigationRedirectRules(): Promise<void> {
+  const existingRules = await chrome.declarativeNetRequest.getDynamicRules();
+  if (existingRules.length === 0) return;
+  await chrome.declarativeNetRequest.updateDynamicRules({
+    removeRuleIds: existingRules.map((rule) => rule.id),
+  });
+}
+
+async function syncNavigationRedirectRules(
+  snapshot: RuleSnapshot,
+  profileBinding: string | null,
+): Promise<void> {
+  const candidates = buildNavigationRoutingRules(
+    snapshot,
+    profileBinding,
+    chrome.runtime.getURL("route.html"),
+  );
+  const supportedRules = [];
+  for (const rule of candidates) {
+    const support = await chrome.declarativeNetRequest.isRegexSupported({
+      regex: rule.condition.regexFilter,
+      isCaseSensitive: rule.condition.isUrlFilterCaseSensitive,
+      requireCapturing: rule.action.type === "redirect",
+    });
+    if (!support.isSupported) break;
+    supportedRules.push(rule);
+  }
+  const existingRules = await chrome.declarativeNetRequest.getDynamicRules();
+  await chrome.declarativeNetRequest.updateDynamicRules({
+    removeRuleIds: existingRules.map((rule) => rule.id),
+    addRules: supportedRules,
+  });
+}
+
+function navigationBypassKey(tabId: number): string {
+  return `${NAVIGATION_BYPASS_PREFIX}${tabId}`;
+}
+
+function navigationBypassRuleId(tabId: number): number {
+  return NAVIGATION_BYPASS_RULE_BASE + tabId;
+}
+
+function pendingClosedRouteKey(tabId: number): string {
+  return `${PENDING_CLOSED_ROUTE_PREFIX}${tabId}`;
+}
+
+function isNavigationBypassRecord(value: unknown): value is NavigationBypassRecord {
+  if (!value || typeof value !== "object") return false;
+  const candidate = value as Record<string, unknown>;
+  return typeof candidate.ruleId === "number" && typeof candidate.expiresAt === "number";
+}
+
+function isPendingClosedRouteRecord(value: unknown): value is PendingClosedRouteRecord {
+  if (!value || typeof value !== "object") return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.url === "string" &&
+    isSupportedWebURL(candidate.url) &&
+    typeof candidate.sourceProfileDirectory === "string" &&
+    typeof candidate.targetProfileDirectory === "string" &&
+    (candidate.sourceWindowId === undefined || typeof candidate.sourceWindowId === "number") &&
+    (candidate.replacementTabId === undefined || typeof candidate.replacementTabId === "number") &&
+    typeof candidate.expiresAt === "number"
+  );
+}
+
+async function installNavigationBypass(tabId: number): Promise<void> {
+  const ruleId = navigationBypassRuleId(tabId);
+  const key = navigationBypassKey(tabId);
+  await chrome.storage.session.set({
+    [key]: { ruleId, expiresAt: Date.now() + 60_000 } satisfies NavigationBypassRecord,
+  });
+  try {
+    await chrome.declarativeNetRequest.updateSessionRules({
+      removeRuleIds: [ruleId],
+      addRules: [
+        {
+          id: ruleId,
+          priority: NAVIGATION_BYPASS_PRIORITY,
+          action: { type: "allowAllRequests" },
+          condition: {
+            regexFilter: "^https?://",
+            isUrlFilterCaseSensitive: false,
+            resourceTypes: ["main_frame"],
+            tabIds: [tabId],
+          },
+        },
+      ],
+    });
+  } catch (error) {
+    await chrome.storage.session.remove(key);
+    throw error;
+  }
+}
+
+async function removeNavigationBypass(tabId: number): Promise<void> {
+  const key = navigationBypassKey(tabId);
+  const state = await chrome.storage.session.get(key);
+  const record = state[key];
+  if (!isNavigationBypassRecord(record)) return;
+  try {
+    await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [record.ruleId] });
+  } finally {
+    await chrome.storage.session.remove(key);
+  }
+}
+
+async function cleanupExpiredSessionRoutingState(): Promise<void> {
+  const state = await chrome.storage.session.get(null);
+  for (const [key, value] of Object.entries(state)) {
+    if (key.startsWith(NAVIGATION_BYPASS_PREFIX) && isNavigationBypassRecord(value)) {
+      if (value.expiresAt > Date.now()) continue;
+      const tabId = Number(key.slice(NAVIGATION_BYPASS_PREFIX.length));
+      if (Number.isInteger(tabId)) await removeNavigationBypass(tabId);
+      continue;
+    }
+    if (
+      key.startsWith(PENDING_CLOSED_ROUTE_PREFIX) &&
+      isPendingClosedRouteRecord(value) &&
+      value.expiresAt <= Date.now()
+    ) {
+      await chrome.storage.session.remove(key);
+    }
+  }
+}
+
+async function openNavigationInCurrentProfile(tabId: number, url: string): Promise<void> {
+  await installNavigationBypass(tabId);
+  try {
+    await chrome.tabs.update(tabId, { url });
+  } catch (error) {
+    await removeNavigationBypass(tabId);
+    throw error;
+  }
+}
+
+async function closeSourceTab(tabId: number): Promise<void> {
+  await chrome.tabs.remove(tabId);
+}
+
+async function createReplacementIfLastProfileTab(
+  tabId: number,
+  sourceWindowId: number | undefined,
+): Promise<number | undefined> {
+  const openTabs = await chrome.tabs.query({});
+  const openTabIds = openTabs.flatMap((tab) => typeof tab.id === "number" ? [tab.id] : []);
+  if (!shouldReplaceLastProfileTab(tabId, openTabIds)) return undefined;
+
+  const sourceTab = openTabs[0];
+  const windowId = sourceWindowId ?? sourceTab?.windowId;
+  if (typeof windowId !== "number") throw new Error("Could not identify the source Chrome window.");
+  const replacement = await chrome.tabs.create({
+    windowId,
+    index: sourceTab?.index,
+    active: true,
+  });
+  if (typeof replacement.id !== "number") throw new Error("Could not create a replacement New Tab.");
+  return replacement.id;
+}
+
+async function queueRouteAfterSourceClose(
+  tabId: number,
+  sourceWindowId: number | undefined,
+  url: string,
+  sourceProfileDirectory: string,
+  targetProfileDirectory: string,
+): Promise<void> {
+  const key = pendingClosedRouteKey(tabId);
+  let replacementTabId: number | undefined;
+  try {
+    replacementTabId = await createReplacementIfLastProfileTab(tabId, sourceWindowId);
+    await chrome.storage.session.set({
+      [key]: {
+        url,
+        sourceProfileDirectory,
+        targetProfileDirectory,
+        ...(typeof sourceWindowId === "number" ? { sourceWindowId } : {}),
+        ...(typeof replacementTabId === "number" ? { replacementTabId } : {}),
+        expiresAt: Date.now() + SESSION_ROUTE_TTL_MS,
+      } satisfies PendingClosedRouteRecord,
+    });
+    await closeSourceTab(tabId);
+  } catch (error) {
+    await chrome.storage.session.remove(key);
+    if (typeof replacementTabId === "number") {
+      try {
+        await chrome.tabs.remove(replacementTabId);
+      } catch {
+        // The replacement may already have been closed by Chrome or the user.
+      }
+    }
+    throw error;
+  }
+}
+
+async function openClosedSourceFallback(
+  sourceWindowId: number | undefined,
+  url: string,
+  replacementTabId?: number,
+): Promise<void> {
+  if (typeof replacementTabId === "number") {
+    try {
+      await chrome.tabs.get(replacementTabId);
+      await openNavigationInCurrentProfile(replacementTabId, url);
+      return;
+    } catch {
+      // The replacement may have been closed before fallback was needed.
+    }
+  }
+  let tab: chrome.tabs.Tab | undefined;
+  if (typeof sourceWindowId === "number") {
+    try {
+      tab = await chrome.tabs.create({ windowId: sourceWindowId, url: "about:blank", active: true });
+    } catch {
+      // The last source tab may have closed its window.
+    }
+  }
+  if (!tab) {
+    const window = await chrome.windows.create({ url: "about:blank", focused: true });
+    tab = window.tabs?.[0];
+  }
+  if (typeof tab?.id !== "number") throw new Error("Could not restore the link in the source profile.");
+  await openNavigationInCurrentProfile(tab.id, url);
+}
+
+async function handleClosedSourceRoute(tabId: number): Promise<void> {
+  const key = pendingClosedRouteKey(tabId);
+  const state = await chrome.storage.session.get(key);
+  const record = state[key];
+  if (!isPendingClosedRouteRecord(record)) return;
+  await chrome.storage.session.remove(key);
+
+  try {
+    const response = await sendNative({
+      operation: "routeUrl",
+      url: record.url,
+      sourceProfileDirectory: record.sourceProfileDirectory,
+      targetProfileDirectory: record.targetProfileDirectory,
+    });
+    if (response.routed === true) return;
+    await openClosedSourceFallback(record.sourceWindowId, record.url, record.replacementTabId);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Routing failed.";
+    await chrome.storage.local.set({
+      [STORAGE_KEYS.connected]: false,
+      [STORAGE_KEYS.lastError]: message,
+    });
+    try {
+      await clearNavigationRedirectRules();
+    } catch {
+      // The per-tab fallback bypass still prevents a redirect loop.
+    }
+    await updateActionStatus();
+    try {
+      await openClosedSourceFallback(record.sourceWindowId, record.url, record.replacementTabId);
+    } catch (fallbackError) {
+      await chrome.storage.local.set({
+        [STORAGE_KEYS.lastError]: fallbackError instanceof Error
+          ? `${message} ${fallbackError.message}`
+          : message,
+      });
+    }
+  }
+}
+
+async function identifyCurrentProfile(profiles: ChromeProfile[]): Promise<string | null> {
+  if (profiles.length === 1) return profiles[0].directory;
+  try {
+    const identity = await chrome.identity.getProfileUserInfo({ accountStatus: "ANY" });
+    if (!identity.id && !identity.email) return null;
+    const response = await sendNative({
+      operation: "identifyProfile",
+      ...(identity.id ? { profileAccountId: identity.id } : {}),
+      ...(identity.email ? { profileAccountEmail: identity.email } : {}),
+    });
+    return typeof response.profileDirectory === "string" ? response.profileDirectory : null;
+  } catch {
+    return null;
+  }
+}
+
 async function refreshNativeData(): Promise<ExtensionStatus> {
   try {
     const [health, profilesResponse, snapshotResponse] = await Promise.all([
@@ -51,16 +354,41 @@ async function refreshNativeData(): Promise<ExtensionStatus> {
       : [];
     const snapshot = isRuleSnapshot(snapshotResponse.snapshot) ? snapshotResponse.snapshot : null;
     if (!snapshot) throw new Error("The app did not provide a valid rule snapshot.");
+    const currentState = await chrome.storage.local.get(STORAGE_KEYS.profileBinding);
+    let profileBinding = resolveProfileBinding(currentState.profileBinding, profiles, null);
+    if (!profileBinding) {
+      const identifiedDirectory = await identifyCurrentProfile(profiles);
+      profileBinding = resolveProfileBinding(null, profiles, identifiedDirectory);
+    }
+    let navigationRoutingError: string | null = null;
+    try {
+      await syncNavigationRedirectRules(snapshot, profileBinding);
+    } catch (error) {
+      try {
+        await clearNavigationRedirectRules();
+      } catch {
+        // Keep the original rule-sync error for the popup.
+      }
+      navigationRoutingError = error instanceof Error
+        ? `Address-bar routing unavailable: ${error.message}`
+        : "Address-bar routing is unavailable.";
+    }
     const lastSyncAt = Date.now();
     await chrome.storage.local.set({
       [STORAGE_KEYS.connected]: health.ok,
+      [STORAGE_KEYS.profileBinding]: profileBinding,
       [STORAGE_KEYS.profiles]: profiles,
       [STORAGE_KEYS.ruleSnapshot]: snapshot,
-      [STORAGE_KEYS.lastError]: null,
+      [STORAGE_KEYS.lastError]: navigationRoutingError,
       [STORAGE_KEYS.lastSyncAt]: lastSyncAt,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not connect to the macOS app.";
+    try {
+      await clearNavigationRedirectRules();
+    } catch {
+      // Link clicks retain their existing fail-open behavior.
+    }
     await chrome.storage.local.set({
       [STORAGE_KEYS.connected]: false,
       [STORAGE_KEYS.lastError]: message,
@@ -100,6 +428,10 @@ async function setProfileBinding(profileDirectory: string): Promise<ExtensionSta
     [STORAGE_KEYS.profileBinding]: profileDirectory,
     [STORAGE_KEYS.profiles]: profiles,
   });
+  const state = await chrome.storage.local.get(STORAGE_KEYS.ruleSnapshot);
+  if (isRuleSnapshot(state.ruleSnapshot)) {
+    await syncNavigationRedirectRules(state.ruleSnapshot, profileDirectory);
+  }
   await updateActionStatus();
   return getStatus();
 }
@@ -146,6 +478,16 @@ async function routeURL(
   }
 
   try {
+    if (shouldCloseSourceAfterRoute(message.disposition)) {
+      await queueRouteAfterSourceClose(
+        sender.tab.id,
+        sender.tab.windowId,
+        message.url,
+        binding,
+        rule.targetProfileDirectory,
+      );
+      return { routed: true, reason: "sourceClosed" };
+    }
     const response = await sendNative({
       operation: "routeUrl",
       url: message.url,
@@ -160,6 +502,11 @@ async function routeURL(
       [STORAGE_KEYS.connected]: false,
       [STORAGE_KEYS.lastError]: error instanceof Error ? error.message : "Routing failed.",
     });
+    try {
+      await clearNavigationRedirectRules();
+    } catch {
+      // The clicked link still opens through the existing local fallback.
+    }
     await updateActionStatus();
     await openFallback(sender.tab.id, sender.tab.windowId, message.url, message.disposition);
     return {
@@ -167,6 +514,53 @@ async function routeURL(
       fallbackOpened: true,
       error: error instanceof Error ? error.message : "Routing failed.",
     };
+  }
+}
+
+async function routeNavigation(
+  message: Extract<RuntimeMessage, { type: "ROUTE_NAVIGATION" }>,
+  sender: chrome.runtime.MessageSender,
+): Promise<RouteResponse> {
+  const tabId = sender.tab?.id;
+  if (!isSupportedWebURL(message.url) || typeof tabId !== "number") {
+    return { routed: false, reason: "invalidRequest" };
+  }
+  const state = await chrome.storage.local.get([
+    STORAGE_KEYS.profileBinding,
+    STORAGE_KEYS.ruleSnapshot,
+  ]);
+  const binding = typeof state.profileBinding === "string" ? state.profileBinding : null;
+  const snapshot: RuleSnapshot | null = isRuleSnapshot(state.ruleSnapshot) ? state.ruleSnapshot : null;
+  const rule = findMatchingRule(message.url, snapshot);
+
+  if (!binding || !rule || rule.targetProfileDirectory === binding) {
+    await openNavigationInCurrentProfile(tabId, message.url);
+    return { routed: false, fallbackOpened: true, reason: "staleOrSameProfile" };
+  }
+
+  try {
+    await queueRouteAfterSourceClose(
+      tabId,
+      sender.tab?.windowId,
+      message.url,
+      binding,
+      rule.targetProfileDirectory,
+    );
+    return { routed: true, reason: "sourceClosed" };
+  } catch (error) {
+    const messageText = error instanceof Error ? error.message : "Routing failed.";
+    await chrome.storage.local.set({
+      [STORAGE_KEYS.connected]: false,
+      [STORAGE_KEYS.lastError]: messageText,
+    });
+    try {
+      await clearNavigationRedirectRules();
+    } catch {
+      // The per-tab bypass below still prevents a redirect loop.
+    }
+    await updateActionStatus();
+    await openNavigationInCurrentProfile(tabId, message.url);
+    return { routed: false, fallbackOpened: true, error: messageText };
   }
 }
 
@@ -180,6 +574,8 @@ async function handleMessage(message: RuntimeMessage, sender: chrome.runtime.Mes
       return setProfileBinding(message.profileDirectory);
     case "OPEN_APP":
       return sendNative({ operation: "openApp" });
+    case "ROUTE_NAVIGATION":
+      return routeNavigation(message, sender);
     case "ROUTE_URL":
       return routeURL(message, sender);
   }
@@ -187,6 +583,7 @@ async function handleMessage(message: RuntimeMessage, sender: chrome.runtime.Mes
 
 async function initialize(): Promise<void> {
   await chrome.alarms.create(REFRESH_ALARM, { periodInMinutes: 1 });
+  await cleanupExpiredSessionRoutingState();
   await refreshNativeData();
 }
 
@@ -198,8 +595,28 @@ chrome.runtime.onStartup.addListener(() => {
   void initialize();
 });
 
+chrome.identity.onSignInChanged.addListener(() => {
+  void refreshNativeData();
+});
+
+chrome.webNavigation.onCommitted.addListener((details) => {
+  if (details.frameId === 0) void removeNavigationBypass(details.tabId);
+});
+
+chrome.webNavigation.onErrorOccurred.addListener((details) => {
+  if (details.frameId === 0) void removeNavigationBypass(details.tabId);
+});
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  void removeNavigationBypass(tabId);
+  void handleClosedSourceRoute(tabId);
+});
+
 chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === REFRESH_ALARM) void refreshNativeData();
+  if (alarm.name === REFRESH_ALARM) {
+    void cleanupExpiredSessionRoutingState();
+    void refreshNativeData();
+  }
 });
 
 chrome.storage.onChanged.addListener((changes, areaName) => {

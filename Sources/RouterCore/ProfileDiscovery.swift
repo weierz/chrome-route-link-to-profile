@@ -13,6 +13,12 @@ public enum ProfileDiscoveryError: LocalizedError {
 }
 
 public struct ProfileDiscovery: Sendable {
+    private struct ProfileRecord {
+        let profile: ChromeProfile
+        let accountId: String?
+        let accountEmail: String?
+    }
+
     public let paths: AppPaths
 
     public init(paths: AppPaths) {
@@ -20,6 +26,32 @@ public struct ProfileDiscovery: Sendable {
     }
 
     public func profiles() throws -> [ChromeProfile] {
+        try profileRecords()
+            .map(\.profile)
+            .sorted { lhs, rhs in
+                if lhs.directory == "Default" { return true }
+                if rhs.directory == "Default" { return false }
+                return lhs.displayName.localizedCaseInsensitiveCompare(rhs.displayName) == .orderedAscending
+            }
+    }
+
+    public func profile(matchingAccountId accountId: String?, email: String?) throws -> ChromeProfile? {
+        let records = try profileRecords()
+
+        if let accountId = normalized(accountId) {
+            let matches = records.filter { $0.accountId == accountId }
+            if matches.count == 1 { return matches[0].profile }
+        }
+
+        if let email = normalized(email)?.lowercased() {
+            let matches = records.filter { $0.accountEmail?.lowercased() == email }
+            if matches.count == 1 { return matches[0].profile }
+        }
+
+        return nil
+    }
+
+    private func profileRecords() throws -> [ProfileRecord] {
         guard FileManager.default.fileExists(atPath: paths.chromeLocalStateURL.path) else {
             throw ProfileDiscoveryError.chromeStateMissing
         }
@@ -33,7 +65,7 @@ public struct ProfileDiscovery: Sendable {
             throw ProfileDiscoveryError.malformedChromeState
         }
 
-        let discovered = infoCache.compactMap { directory, rawValue -> ChromeProfile? in
+        return infoCache.compactMap { directory, rawValue -> ProfileRecord? in
             guard isSafeDirectoryName(directory) else { return nil }
             let profileURL = paths.chromeUserDataDirectory.appendingPathComponent(directory, isDirectory: true)
             var isDirectory: ObjCBool = false
@@ -42,16 +74,14 @@ public struct ProfileDiscovery: Sendable {
             }
             let metadata = rawValue as? [String: Any]
             let displayName = (metadata?["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-            return ChromeProfile(
-                directory: directory,
-                displayName: displayName?.isEmpty == false ? displayName! : directory
+            return ProfileRecord(
+                profile: ChromeProfile(
+                    directory: directory,
+                    displayName: displayName?.isEmpty == false ? displayName! : directory
+                ),
+                accountId: normalized(metadata?["gaia_id"] as? String),
+                accountEmail: normalized(metadata?["user_name"] as? String)
             )
-        }
-
-        return discovered.sorted { lhs, rhs in
-            if lhs.directory == "Default" { return true }
-            if rhs.directory == "Default" { return false }
-            return lhs.displayName.localizedCaseInsensitiveCompare(rhs.displayName) == .orderedAscending
         }
     }
 
@@ -62,5 +92,10 @@ public struct ProfileDiscovery: Sendable {
 
     public func isSafeDirectoryName(_ value: String) -> Bool {
         !value.isEmpty && value != "." && value != ".." && !value.contains("/") && !value.contains("\\")
+    }
+
+    private func normalized(_ value: String?) -> String? {
+        let normalized = value?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return normalized?.isEmpty == false ? normalized : nil
     }
 }
