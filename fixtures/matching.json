@@ -1,0 +1,62 @@
+{
+  "rules": [
+    {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "name": "Disabled video route",
+      "enabled": false,
+      "matchType": "contains",
+      "pattern": "youtube.com",
+      "targetProfileDirectory": "Profile 3"
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000002",
+      "name": "Google Docs",
+      "enabled": true,
+      "matchType": "contains",
+      "pattern": "docs.google.com",
+      "targetProfileDirectory": "Profile 2"
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000003",
+      "name": "Weekly report",
+      "enabled": true,
+      "matchType": "equals",
+      "pattern": "https://example.com/report",
+      "targetProfileDirectory": "Profile 1"
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000004",
+      "name": "Example fallback",
+      "enabled": true,
+      "matchType": "contains",
+      "pattern": "example.com",
+      "targetProfileDirectory": "Default"
+    }
+  ],
+  "cases": [
+    {
+      "url": "https://docs.google.com/spreadsheets/d/abc",
+      "expectedRuleId": "00000000-0000-0000-0000-000000000002"
+    },
+    {
+      "url": "https://DOCS.GOOGLE.COM/document/d/abc",
+      "expectedRuleId": "00000000-0000-0000-0000-000000000002"
+    },
+    {
+      "url": "https://example.com/report",
+      "expectedRuleId": "00000000-0000-0000-0000-000000000003"
+    },
+    {
+      "url": "https://example.com/another-page",
+      "expectedRuleId": "00000000-0000-0000-0000-000000000004"
+    },
+    {
+      "url": "https://youtube.com/watch?v=1",
+      "expectedRuleId": null
+    },
+    {
+      "url": "file:///tmp/report",
+      "expectedRuleId": null
+    }
+  ]
+}

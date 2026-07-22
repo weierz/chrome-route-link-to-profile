@@ -1,0 +1,71 @@
+export type MatchType = "contains" | "equals";
+
+export interface RouteRule {
+  id: string;
+  name: string;
+  enabled: boolean;
+  matchType: MatchType;
+  pattern: string;
+  targetProfileDirectory: string;
+}
+
+export interface RuleSnapshot {
+  schemaVersion: number;
+  revision: number;
+  enabled: boolean;
+  rules: RouteRule[];
+}
+
+export interface ChromeProfile {
+  directory: string;
+  displayName: string;
+}
+
+export interface NativeRequest {
+  operation: "health" | "listProfiles" | "getRuleSnapshot" | "routeUrl" | "openApp";
+  url?: string;
+  sourceProfileDirectory?: string;
+  targetProfileDirectory?: string;
+}
+
+export interface NativeResponse {
+  ok: boolean;
+  error?: string;
+  profiles?: ChromeProfile[];
+  snapshot?: RuleSnapshot;
+  routed?: boolean;
+  reason?: string;
+  targetProfileDirectory?: string;
+  appVersion?: string;
+}
+
+export type LinkDisposition = "current-tab" | "new-background-tab" | "new-foreground-tab";
+
+export interface ExtensionStatus {
+  connected: boolean;
+  lastError: string | null;
+  lastSyncAt: number | null;
+  profileBinding: string | null;
+  profiles: ChromeProfile[];
+  snapshot: RuleSnapshot | null;
+  extensionId: string;
+}
+
+export type RuntimeMessage =
+  | { type: "GET_STATUS" }
+  | { type: "REFRESH" }
+  | { type: "SET_PROFILE_BINDING"; profileDirectory: string }
+  | { type: "OPEN_APP" }
+  | {
+      type: "ROUTE_URL";
+      url: string;
+      targetProfileDirectory: string;
+      disposition: LinkDisposition;
+    };
+
+export interface RouteResponse {
+  routed: boolean;
+  fallbackOpened?: boolean;
+  reason?: string;
+  error?: string;
+}

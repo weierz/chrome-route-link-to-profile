@@ -1,0 +1,15 @@
+{
+  "name": "profile-traffic-control",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build": "bun run build:extension && bun run build:mac",
+    "build:extension": "bun run scripts/build-extension.ts",
+    "build:mac": "bash scripts/package-macos.sh",
+    "icons": "swift scripts/generate-icons.swift",
+    "test": "bun test extension/tests && bash scripts/test-swift.sh",
+    "test:extension": "bun test extension/tests",
+    "test:swift": "bash scripts/test-swift.sh"
+  }
+}
