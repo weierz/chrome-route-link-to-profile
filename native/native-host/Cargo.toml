@@ -1,0 +1,15 @@
+[package]
+name = "profile-traffic-control-native-host"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "ProfileTrafficControlNativeHost"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+profile-traffic-control-core = { path = "../router-core" }
+url.workspace = true
+

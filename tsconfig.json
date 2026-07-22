@@ -6,7 +6,7 @@
     "strict": true,
     "noEmit": true,
     "lib": ["ES2022", "DOM"],
-    "types": ["bun-types"],
+    "types": ["bun", "chrome"],
     "skipLibCheck": true
   },
   "include": ["extension/**/*.ts", "scripts/**/*.ts"]

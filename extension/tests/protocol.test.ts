@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { isChromeProfile, isNativeResponse, isRuleSnapshot } from "../src/shared/protocol";
+import { isChromeProfile, isNativeResponse, isRouterConfig, isRuleSnapshot } from "../src/shared/protocol";
 
 describe("native protocol validation", () => {
   test("validates profiles", () => {
@@ -15,5 +15,16 @@ describe("native protocol validation", () => {
   test("validates responses", () => {
     expect(isNativeResponse({ ok: true })).toBe(true);
     expect(isNativeResponse({ error: "missing ok" })).toBe(false);
+  });
+
+  test("validates editable router configurations", () => {
+    expect(isRouterConfig({
+      schemaVersion: 1,
+      revision: 1,
+      enabled: true,
+      rules: [],
+      defaultAction: "chrome-normal",
+    })).toBe(true);
+    expect(isRouterConfig({ schemaVersion: 1, revision: 1, enabled: true, rules: [] })).toBe(false);
   });
 });

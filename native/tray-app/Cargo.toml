@@ -1,0 +1,20 @@
+[package]
+name = "profile-traffic-control-tray"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "ProfileTrafficControl"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+image.workspace = true
+profile-traffic-control-core = { path = "../router-core" }
+tray-icon.workspace = true
+winit.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.18"
+

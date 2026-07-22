@@ -16,6 +16,10 @@ export interface RuleSnapshot {
   rules: RouteRule[];
 }
 
+export interface RouterConfig extends RuleSnapshot {
+  defaultAction: "chrome-normal";
+}
+
 export interface ChromeProfile {
   directory: string;
   displayName: string;
@@ -28,12 +32,13 @@ export interface NativeRequest {
     | "getRuleSnapshot"
     | "identifyProfile"
     | "routeUrl"
-    | "openApp";
+    | "saveConfig";
   url?: string;
   sourceProfileDirectory?: string;
   targetProfileDirectory?: string;
   profileAccountId?: string;
   profileAccountEmail?: string;
+  config?: RouterConfig;
 }
 
 export interface NativeResponse {
@@ -64,7 +69,7 @@ export type RuntimeMessage =
   | { type: "GET_STATUS" }
   | { type: "REFRESH" }
   | { type: "SET_PROFILE_BINDING"; profileDirectory: string }
-  | { type: "OPEN_APP" }
+  | { type: "SAVE_CONFIG"; config: RouterConfig }
   | { type: "ROUTE_NAVIGATION"; url: string }
   | {
       type: "ROUTE_URL";

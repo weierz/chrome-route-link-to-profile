@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Profile Traffic Control Rules</title>
+    <link rel="stylesheet" href="options.css">
+  </head>
+  <body>
+    <main>
+      <header class="page-header">
+        <div class="brand">
+          <div class="logo" aria-hidden="true">↗</div>
+          <div>
+            <h1>Profile Traffic Control</h1>
+            <p>Send each link to the Chrome profile where it belongs.</p>
+          </div>
+        </div>
+        <label class="routing-toggle">
+          <span>Routing enabled</span>
+          <input id="routing-enabled" type="checkbox">
+        </label>
+      </header>
+
+      <section class="status-strip" aria-label="Connection status">
+        <span id="connection-dot" class="dot" data-connected="false"></span>
+        <strong id="connection-label">Checking native helper…</strong>
+        <span id="profile-count">0 Chrome profiles</span>
+        <button id="refresh-button" class="secondary compact" type="button">Refresh</button>
+      </section>
+
+      <section class="rules-panel">
+        <div class="section-heading">
+          <div>
+            <h2>Routing rules</h2>
+            <p>Rules run from top to bottom. The first enabled match wins.</p>
+          </div>
+          <button id="add-rule-button" class="primary" type="button">+ New route</button>
+        </div>
+
+        <div id="rules-list" class="rules-list"></div>
+        <div id="empty-state" class="empty-state" hidden>
+          <strong>No routes yet</strong>
+          <span>Add a rule to route matching links to another Chrome profile.</span>
+        </div>
+      </section>
+
+      <footer>
+        <p id="save-status" role="status">Loading rules…</p>
+        <div class="footer-actions">
+          <button id="reload-button" class="secondary" type="button" disabled>Discard changes</button>
+          <button id="save-button" class="primary" type="button" disabled>Save changes</button>
+        </div>
+      </footer>
+    </main>
+    <script src="options.js"></script>
+  </body>
+</html>
+

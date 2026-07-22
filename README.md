@@ -1,114 +1,114 @@
 # Profile Traffic Control
 
-Profile Traffic Control routes web links to the local Google Chrome profile where they belong. It has two parts:
+Profile Traffic Control routes links to the local Google Chrome profile where they belong. Version 0.2 uses a cross-platform Rust native layer and a Manifest V3 Chrome extension:
 
-- A macOS menu-bar app that owns the rules and handles links from Mail, Slack, Notion, Terminal, and other desktop apps.
-- A Manifest V3 Chrome extension that catches matched top-level navigations inside Chrome—including address-bar entries and webpage clicks—and forwards them to the app.
+- The Chrome extension owns rule editing, profile binding, address-bar interception, and click interception.
+- The Rust native host validates routes and launches the selected Chrome profile.
+- The optional Rust tray/menu-bar app installs the native host manifest and provides setup diagnostics.
 
-The extension does not require Profile Traffic Control to be the default browser. Making the app the HTTP/HTTPS handler is optional and is needed only for automatic routing from apps outside Chrome.
+The tray app does not need to remain running. Chrome launches the native host only when a route needs another profile. Everything stays local; there is no account system, analytics, or network service.
 
-Everything stays on the Mac. The project has no analytics, account system, or network service.
+## Platforms
 
-## Current MVP
+The Rust source supports:
 
-- macOS 13 or newer
-- Stable Google Chrome 120 or newer
-- Ordered `contains` and `equals` rules
-- Real Chrome-profile discovery from local Chrome metadata
-- Local JSON configuration with atomic writes
-- Fail-open routing: if the app, helper, profile, or rule is unavailable, the link remains usable in the current profile
-- Extension ID: `mfkmhfnhilbgkpjjahamepgciodlagin`
+- macOS 13 or newer with Google Chrome
+- Windows with Google Chrome
+- Linux with Google Chrome or Chromium at a supported executable path
+
+Native binaries must be compiled on their target operating system. The current packaging script creates an ad-hoc signed macOS app on macOS and standalone binaries on other Unix environments.
 
 ## Build
 
-The local toolchain requires Bun and Swift Package Manager.
+The local toolchain requires Bun and Rust.
 
 ```bash
+bun install
 bun run build
 ```
 
-This creates:
+On macOS this creates:
 
-- `dist/Profile Traffic Control.app` — ad-hoc signed, not notarized
+- `dist/Profile Traffic Control.app` — Rust menu-bar app containing the native host
 - `dist/extension` — unpacked Manifest V3 extension
 
-Run the test suites independently with:
+Run all tests with:
 
 ```bash
-bun test extension/tests
-bash scripts/test-swift.sh
+bun run test
 ```
 
-## Install the macOS app
+## Install the native app
 
-1. Build the project.
-2. Move `dist/Profile Traffic Control.app` into `/Applications` before opening it. The native-host registration records the app's absolute location.
-3. Open the app. It appears in the menu bar and installs its Chrome native-messaging manifest for the current macOS user.
-4. Optionally click **Route Links from Other Apps** if links arriving from Mail, Slack, Notion, and other desktop apps should be routed automatically. macOS will treat Profile Traffic Control as the default HTTP/HTTPS handler; Chrome remains the browser that ultimately opens each link.
-5. Add routes, order them from most specific to least specific, and click **Save Changes**.
+1. Move `dist/Profile Traffic Control.app` into `/Applications`.
+2. Open it once. The menu-bar app registers the bundled Rust native host for the current user.
+3. The app may then remain open in the menu bar or be quit. Routing continues because Chrome starts the helper on demand.
 
-The app writes only these user files:
+The app writes only:
 
 - `~/Library/Application Support/Profile Traffic Control/config.json`
 - `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/dev.profiletrafficcontrol.nativehost.json`
 
-The rule editor shows Chrome's friendly profile name together with the actual directory identifier used for launching it.
+Windows registers the manifest under the current user's Chrome `NativeMessagingHosts` registry key. Linux installs the manifest under the current user's Google Chrome configuration directory.
 
-## Install the Chrome extension
+## Install the extension
 
-Repeat these steps in every Chrome profile that participates in routing:
+Repeat in every Chrome profile that participates in routing:
 
 1. Open `chrome://extensions`.
 2. Enable **Developer mode**.
 3. Click **Load unpacked** and select the absolute `dist/extension` directory.
 4. Pin Profile Traffic Control and open its popup.
-5. Confirm that the current Chrome profile was selected automatically. The selector remains available as a manual correction when multiple unsigned profiles cannot be distinguished safely.
+5. Confirm that the current profile was detected, or select it once if Chrome exposes no unique account identity.
 
-The manifest contains a stable public key, so loading the same build in different Chrome profiles produces the same extension ID expected by the native host.
+The extension ID is stabilized as `mfkmhfnhilbgkpjjahamepgciodlagin`, matching the native host manifest.
 
-Chrome displays a broad website-access warning because automatic link routing requires access to HTTP and HTTPS top-level requests plus a lightweight content script for preserving click modifiers. It does not inspect or transmit page content.
+## Edit rules
 
-The extension also requests access to the current Chrome profile’s account identity. Its stable account identifier is sent only to the local native helper, used to match Chrome’s local profile metadata, and never stored or sent over the network. The email address is used only as a local fallback when an account identifier does not match.
+Click **Edit Rules** in the extension popup. The extension options page provides:
+
+- Global enable or pause
+- Ordered `contains` and `equals` rules
+- Chrome profile destinations
+- Per-rule enable state
+- Reordering and deletion
+
+Rules are stored in the native layer's local JSON file so every participating Chrome profile sees the same ordered configuration. Other profiles refresh within one minute; opening their popup and clicking **Refresh** syncs immediately.
 
 ## Behavior
 
 - Rules are evaluated top to bottom; the first enabled match wins.
-- Installing the extension automatically binds it to the current signed-in Chrome profile. A sole unsigned profile is also bound automatically.
-- Matched URLs entered in Chrome’s address bar, opened from bookmarks, or triggered as top-level webpage navigations route to their destination profile before the requested site loads.
-- Handling an incoming web link is silent; the rules window opens only from the menu-bar command or the extension popup.
-- `Contains` performs a case-insensitive literal comparison against the full URL.
-- `Equals` normalizes and compares a complete HTTP(S) URL.
-- A link already targeting the current Chrome profile opens normally without leaving Chrome.
-- For address-bar and normal current-tab cross-profile navigation, Profile 1 closes the source tab first, then opens the URL in the destination profile. Modifier and `_blank` clicks keep their originating tab.
-- If the routed source is Profile 1's last tab, the extension creates a blank New Tab in that profile before removing the routed tab, preserving its window.
-- Unmatched external links open through Chrome's normal profile selection.
-- Normal, Command/Control, middle, Shift, and `_blank` clicks are preserved as closely as Chrome allows across profiles.
-- Option-clicks, downloads, named-frame links, non-HTTP links, and same-document fragments are never intercepted.
-- Other Chrome profiles receive rule changes within one minute; opening the popup and clicking **Refresh** syncs immediately.
+- Address-bar entries, bookmarks, and matching top-level navigations can route across profiles.
+- A URL already targeting the current Chrome profile opens normally.
+- Current-tab cross-profile routing closes the source first and then opens the destination. If it was the profile's last tab, a replacement New Tab preserves the window.
+- Modifier and `_blank` clicks keep their originating tab.
+- Unsupported, unmatched, unbound, or failed routes open normally in the current profile.
+- Only HTTP and HTTPS URLs are accepted.
 
 ## Architecture
 
-The Swift `RouterCore` module contains the configuration schema, matcher, profile discovery, Chrome launcher, and length-prefixed native-messaging protocol. The app and bundled helper both use this module.
+The Cargo workspace contains three Rust packages:
 
-The extension keeps a local rule snapshot so it can install browser-level main-frame redirect rules and decide synchronously whether a click needs interception. For a matched current-tab navigation, it creates a replacement New Tab when needed, stores the pending route in session storage, and closes the routed source tab. Chrome's tab-removed event then asks the native helper to open the destination profile, guaranteeing that close happens first. Temporary per-tab bypass rules restore the URL in the source profile without redirect loops if native routing fails. Before launching anything, the native helper evaluates the current configuration again.
+- `native/router-core` — config storage, matching, Chrome profile discovery, safe process launching, host registration, and native-message framing
+- `native/native-host` — one-shot Chrome native-messaging process
+- `native/tray-app` — cross-platform system tray app that registers the bundled helper
 
-Swift and TypeScript run against the same fixture file at `fixtures/matching.json` to keep matching behavior aligned.
+The extension caches the shared rule snapshot in `chrome.storage.local` for synchronous matching and installs dynamic main-frame routing rules. The native host reloads the shared configuration before every launch and validates the requested destination against discovered Chrome profiles.
 
 ## Development commands
 
 ```bash
-bun run icons             # regenerate real 16/48/128 PNG extension icons
-bun run build:extension   # rebuild dist/extension
-bun run build:mac         # rebuild the ad-hoc signed .app bundle
-bun run test              # run TypeScript and Swift harnesses
+bun run build:extension  # build dist/extension
+bun run build:native     # build Rust native artifacts for the current OS
+bun run test:extension   # run TypeScript tests
+bun run test:rust        # run Rust workspace tests
 ```
 
-## MVP limitations
+## Limitations
 
-- Google Chrome stable only; Chrome Beta, Canary, Chromium, and other browsers are not discovered.
-- No Windows, cloud sync, incognito-specific behavior, Chrome Web Store package, notarized installer, Alfred integration, or Shortcuts integration.
-- Cross-profile openings are controlled by Chrome and may focus the destination profile even when the source gesture requested a background tab.
-- Address-bar routing may show the bundled handoff page briefly while Chrome activates the destination profile.
-- The app must remain at the location where it registered the native host. Reopen it after moving it to update that registration.
-
-To uninstall, first select another default browser in macOS if you enabled routing from other apps, remove the extension from each Chrome profile, then delete the app. The local configuration and native-host manifest can be removed separately if they are no longer wanted.
+- Links from Mail, Slack, Notion, and other non-browser apps are not intercepted in v0.2.
+- Each participating source profile must have the extension installed and bound.
+- Cross-profile openings may focus the destination even when the gesture requested a background tab.
+- Address-bar routing may briefly display the extension handoff page.
+- Linux tray support requires the system GTK/AppIndicator libraries used by `tray-icon`.
+- Windows and Linux packaging/installers are source-ready but must be built and validated on those operating systems.

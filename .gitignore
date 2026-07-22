@@ -1,5 +1,7 @@
 .build/
 dist/
+target/
+node_modules/
 .DS_Store
 *.pem
 *.crx

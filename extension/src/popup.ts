@@ -20,7 +20,7 @@ function render(status: ExtensionStatus): void {
   const syncTime = element<HTMLSpanElement>("sync-time");
 
   connectionDot.dataset.connected = String(status.connected);
-  connectionLabel.textContent = status.connected ? "macOS app connected" : "macOS app unavailable";
+  connectionLabel.textContent = status.connected ? "native helper connected" : "native helper unavailable";
   profileSelect.replaceChildren();
 
   const placeholder = document.createElement("option");
@@ -49,12 +49,12 @@ function render(status: ExtensionStatus): void {
   else if (!status.profileBinding) {
     setMessage("Couldn’t identify this Chrome profile automatically. Choose it once.");
   }
-  else if (!status.snapshot?.enabled) setMessage("Routing is paused in the macOS app.");
+  else if (!status.snapshot?.enabled) setMessage("Routing is paused in extension settings.");
   else setMessage("Ready to route matching links.", "success");
 }
 
 async function refresh(): Promise<void> {
-  setMessage("Checking the macOS app…");
+  setMessage("Checking the native helper…");
   try {
     const status: ExtensionStatus = await chrome.runtime.sendMessage({ type: "REFRESH" });
     render(status);
@@ -76,13 +76,12 @@ async function bindProfile(profileDirectory: string): Promise<void> {
   }
 }
 
-async function openApp(): Promise<void> {
+async function openRules(): Promise<void> {
   try {
-    const response = await chrome.runtime.sendMessage({ type: "OPEN_APP" });
-    if (response?.ok === false) throw new Error(response.error || "Could not open the macOS app.");
+    await chrome.runtime.openOptionsPage();
     window.close();
   } catch (error) {
-    setMessage(error instanceof Error ? error.message : "Could not open the macOS app.", "error");
+    setMessage(error instanceof Error ? error.message : "Could not open rules.", "error");
   }
 }
 
@@ -90,8 +89,8 @@ document.addEventListener("DOMContentLoaded", () => {
   element<HTMLButtonElement>("refresh-button").addEventListener("click", () => {
     void refresh();
   });
-  element<HTMLButtonElement>("open-app-button").addEventListener("click", () => {
-    void openApp();
+  element<HTMLButtonElement>("open-rules-button").addEventListener("click", () => {
+    void openRules();
   });
   element<HTMLSelectElement>("profile-select").addEventListener("change", (event) => {
     const select = event.currentTarget;

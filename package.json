@@ -1,15 +1,19 @@
 {
   "name": "profile-traffic-control",
   "private": true,
-  "version": "0.1.8",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
-    "build": "bun run build:extension && bun run build:mac",
+    "build": "bun run build:extension && bun run build:native",
     "build:extension": "bun run scripts/build-extension.ts",
-    "build:mac": "bash scripts/package-macos.sh",
-    "icons": "swift scripts/generate-icons.swift",
-    "test": "bun test extension/tests && bash scripts/test-swift.sh",
+    "build:native": "bash scripts/package-rust.sh",
+    "test": "bun test extension/tests && bash scripts/run-cargo.sh test --workspace",
     "test:extension": "bun test extension/tests",
-    "test:swift": "bash scripts/test-swift.sh"
+    "test:rust": "bash scripts/run-cargo.sh test --workspace"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.3.14",
+    "@types/chrome": "^0.2.2",
+    "typescript": "^7.0.2"
   }
 }

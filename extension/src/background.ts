@@ -2,13 +2,19 @@ import { shouldCloseSourceAfterRoute, shouldReplaceLastProfileTab } from "./shar
 import { findMatchingRule, isSupportedWebURL } from "./shared/matcher";
 import { buildNavigationRoutingRules } from "./shared/navigation-routing";
 import { resolveProfileBinding } from "./shared/profile-binding";
-import { isChromeProfile, isNativeResponse, isRuleSnapshot } from "./shared/protocol";
+import {
+  isChromeProfile,
+  isNativeResponse,
+  isRouterConfig,
+  isRuleSnapshot,
+} from "./shared/protocol";
 import type {
   ChromeProfile,
   ExtensionStatus,
   LinkDisposition,
   NativeRequest,
   NativeResponse,
+  RouterConfig,
   RouteResponse,
   RuleSnapshot,
   RuntimeMessage,
@@ -46,8 +52,8 @@ interface PendingClosedRouteRecord {
 
 async function sendNative(request: NativeRequest): Promise<NativeResponse> {
   const value: unknown = await chrome.runtime.sendNativeMessage(NATIVE_HOST, request);
-  if (!isNativeResponse(value)) throw new Error("The macOS app returned an invalid response.");
-  if (!value.ok) throw new Error(value.error || "The macOS app rejected the request.");
+  if (!isNativeResponse(value)) throw new Error("The native helper returned an invalid response.");
+  if (!value.ok) throw new Error(value.error || "The native helper rejected the request.");
   return value;
 }
 
@@ -279,8 +285,8 @@ async function openClosedSourceFallback(
     }
   }
   if (!tab) {
-    const window = await chrome.windows.create({ url: "about:blank", focused: true });
-    tab = window.tabs?.[0];
+    const createdWindow = await chrome.windows.create({ url: "about:blank", focused: true });
+    tab = createdWindow?.tabs?.[0];
   }
   if (typeof tab?.id !== "number") throw new Error("Could not restore the link in the source profile.");
   await openNavigationInCurrentProfile(tab.id, url);
@@ -353,7 +359,7 @@ async function refreshNativeData(): Promise<ExtensionStatus> {
       ? profilesResponse.profiles.filter(isChromeProfile)
       : [];
     const snapshot = isRuleSnapshot(snapshotResponse.snapshot) ? snapshotResponse.snapshot : null;
-    if (!snapshot) throw new Error("The app did not provide a valid rule snapshot.");
+    if (!snapshot) throw new Error("The native helper did not provide a valid rule snapshot.");
     const currentState = await chrome.storage.local.get(STORAGE_KEYS.profileBinding);
     let profileBinding = resolveProfileBinding(currentState.profileBinding, profiles, null);
     if (!profileBinding) {
@@ -383,7 +389,7 @@ async function refreshNativeData(): Promise<ExtensionStatus> {
       [STORAGE_KEYS.lastSyncAt]: lastSyncAt,
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Could not connect to the macOS app.";
+    const message = error instanceof Error ? error.message : "Could not connect to the native helper.";
     try {
       await clearNavigationRedirectRules();
     } catch {
@@ -432,6 +438,34 @@ async function setProfileBinding(profileDirectory: string): Promise<ExtensionSta
   if (isRuleSnapshot(state.ruleSnapshot)) {
     await syncNavigationRedirectRules(state.ruleSnapshot, profileDirectory);
   }
+  await updateActionStatus();
+  return getStatus();
+}
+
+async function saveConfig(config: RouterConfig): Promise<ExtensionStatus> {
+  if (!isRouterConfig(config)) throw new Error("The rules configuration is invalid.");
+  const profileResponse = await sendNative({ operation: "listProfiles" });
+  const profiles = Array.isArray(profileResponse.profiles)
+    ? profileResponse.profiles.filter(isChromeProfile)
+    : [];
+  const knownDirectories = new Set(profiles.map((profile) => profile.directory));
+  if (config.rules.some((rule) => !knownDirectories.has(rule.targetProfileDirectory))) {
+    throw new Error("Every rule must target an existing Chrome profile.");
+  }
+
+  const response = await sendNative({ operation: "saveConfig", config });
+  const snapshot = isRuleSnapshot(response.snapshot) ? response.snapshot : null;
+  if (!snapshot) throw new Error("The native helper did not return the saved rules.");
+  const state = await chrome.storage.local.get(STORAGE_KEYS.profileBinding);
+  const profileBinding = typeof state.profileBinding === "string" ? state.profileBinding : null;
+  await syncNavigationRedirectRules(snapshot, profileBinding);
+  await chrome.storage.local.set({
+    [STORAGE_KEYS.connected]: true,
+    [STORAGE_KEYS.profiles]: profiles,
+    [STORAGE_KEYS.ruleSnapshot]: snapshot,
+    [STORAGE_KEYS.lastError]: null,
+    [STORAGE_KEYS.lastSyncAt]: Date.now(),
+  });
   await updateActionStatus();
   return getStatus();
 }
@@ -572,8 +606,8 @@ async function handleMessage(message: RuntimeMessage, sender: chrome.runtime.Mes
       return refreshNativeData();
     case "SET_PROFILE_BINDING":
       return setProfileBinding(message.profileDirectory);
-    case "OPEN_APP":
-      return sendNative({ operation: "openApp" });
+    case "SAVE_CONFIG":
+      return saveConfig(message.config);
     case "ROUTE_NAVIGATION":
       return routeNavigation(message, sender);
     case "ROUTE_URL":

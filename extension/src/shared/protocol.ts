@@ -1,4 +1,4 @@
-import type { ChromeProfile, NativeResponse, RuleSnapshot } from "./types";
+import type { ChromeProfile, NativeResponse, RouterConfig, RuleSnapshot } from "./types";
 
 export function isChromeProfile(value: unknown): value is ChromeProfile {
   if (!value || typeof value !== "object") return false;
@@ -15,6 +15,12 @@ export function isRuleSnapshot(value: unknown): value is RuleSnapshot {
     typeof candidate.enabled === "boolean" &&
     Array.isArray(candidate.rules)
   );
+}
+
+export function isRouterConfig(value: unknown): value is RouterConfig {
+  return isRuleSnapshot(value) &&
+    "defaultAction" in value &&
+    value.defaultAction === "chrome-normal";
 }
 
 export function isNativeResponse(value: unknown): value is NativeResponse {
