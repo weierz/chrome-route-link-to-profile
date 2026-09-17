@@ -58,22 +58,23 @@ Repeat in every Chrome profile that participates in routing:
 1. Open `chrome://extensions`.
 2. Enable **Developer mode**.
 3. Click **Load unpacked** and select the absolute `dist/extension` directory.
-4. Pin Profile Traffic Control and open its popup.
-5. Confirm that the current profile was detected, or select it once if Chrome exposes no unique account identity.
+4. Pin Profile Traffic Control. Clicking its icon opens the Rules page directly.
+5. The extension identifies the current profile automatically. No manual profile selection is needed. If several profiles are signed out or share the same account, Chrome cannot uniquely identify them; routing pauses until a unique identity is available.
 
 The extension ID is stabilized as `mfkmhfnhilbgkpjjahamepgciodlagin`, matching the native host manifest.
 
 ## Edit rules
 
-Click **Edit Rules** in the extension popup. The extension options page provides:
+Click the extension icon to open **Rules**. The page provides:
 
 - Global enable or pause
 - Ordered `contains` and `equals` rules
 - Chrome profile destinations
 - Per-rule enable state
-- Reordering and deletion
+- A focused rule editor with reordering and deletion
+- Explicit Save and Discard controls for pending changes
 
-Rules are stored in the native layer's local JSON file so every participating Chrome profile sees the same ordered configuration. Other profiles refresh within one minute; opening their popup and clicking **Refresh** syncs immediately.
+Rules are stored in the native layer's local JSON file so every participating Chrome profile sees the same ordered configuration. Other profiles refresh within one minute; opening the Rules page syncs immediately. **Refresh** is also available when there are no pending changes.
 
 ## Behavior
 
@@ -107,7 +108,7 @@ bun run test:rust        # run Rust workspace tests
 ## Limitations
 
 - Links from Mail, Slack, Notion, and other non-browser apps are not intercepted in v0.2.
-- Each participating source profile must have the extension installed and bound.
+- Each participating source profile must have the extension installed and be automatically identifiable.
 - Cross-profile openings may focus the destination even when the gesture requested a background tab.
 - Address-bar routing may briefly display the extension handoff page.
 - Linux tray support requires the system GTK/AppIndicator libraries used by `tray-icon`.
