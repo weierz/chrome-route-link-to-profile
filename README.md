@@ -1,6 +1,6 @@
 # Profile Traffic Control
 
-Profile Traffic Control routes links to the local Google Chrome profile where they belong. Version 0.2.1 uses a cross-platform Rust native layer and a Manifest V3 Chrome extension:
+Profile Traffic Control routes links to the local Google Chrome profile where they belong. Version 0.2.2 uses a cross-platform Rust native layer and a Manifest V3 Chrome extension:
 
 - The Chrome extension owns rule editing, profile binding, address-bar interception, and click interception.
 - The Rust native host validates routes and launches the selected Chrome profile.
@@ -16,7 +16,7 @@ The Rust source supports:
 - Windows with Google Chrome
 - Linux with Google Chrome or Chromium at a supported executable path
 
-Native binaries must be compiled on their target operating system. The current packaging script creates an ad-hoc signed macOS app on macOS and standalone binaries on other Unix environments.
+Native binaries must be compiled on their target operating system. The current packaging script creates a signed macOS app on macOS and standalone binaries on other Unix environments.
 
 ## Build
 
@@ -37,6 +37,14 @@ Run all tests with:
 ```bash
 bun run test
 ```
+
+## macOS signing and profile-data permission
+
+Packaging uses `PTC_CODESIGN_IDENTITY` when set, otherwise reuses the certificate recorded in `.build/macos-signing-identity`. On the first signed build it selects a unique Developer ID Application or Apple Development identity from the local keychain. Ambiguous identities require an explicit choice. The selected certificate is pinned for later builds; changing it is an identity migration and may require renewed macOS permission.
+
+Without a certificate, packaging warns and falls back to ad-hoc signing for local development. Ad-hoc signatures change identity between builds and can invalidate saved privacy permissions. The native helper is signed separately with a fixed identifier before the app is signed and verified. Apple Development signing here is for local use, not a notarized distribution release.
+
+If Rules says macOS blocked Chrome profile data, open **System Settings → Privacy & Security → Files & Folders → Profile Traffic Control**, enable **Google Chrome**, and then select **Refresh** in Rules. Grant only the relevant app-data permission. Reinstalling the Chrome connection does not restore privacy permissions. Direct helper execution from a terminal does not prove Chrome-launched access because macOS attributes access to the responsible app.
 
 ## Install the native app
 
