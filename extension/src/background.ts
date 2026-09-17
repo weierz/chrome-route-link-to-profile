@@ -25,6 +25,8 @@ const REFRESH_ALARM = "profile-traffic-control-refresh";
 const PROFILE_DETECTION_ERROR = "Chrome could not identify this profile. Links will stay in this window.";
 const NAVIGATION_BYPASS_PREFIX = "navigationBypass:";
 const PENDING_CLOSED_ROUTE_PREFIX = "pendingClosedRoute:";
+const ROUTE_TIMING_PREFIX = "routeTiming:";
+const MAX_ROUTE_TIMINGS = 20;
 const NAVIGATION_BYPASS_RULE_BASE = 1_000_000;
 const NAVIGATION_BYPASS_PRIORITY = 1_000_000;
 const SESSION_ROUTE_TTL_MS = 60_000;
@@ -49,6 +51,85 @@ interface PendingClosedRouteRecord {
   sourceWindowId?: number;
   replacementTabId?: number;
   expiresAt: number;
+  timing?: RouteTimingRecord;
+}
+
+type RouteTimingStage = "request" | "sourceClosed" | "nativeStart" | "nativeAck" | "failed";
+type RouteTimingOutcome = "routed" | "notRouted" | "nativeError" | "sourceCloseError" | "fallbackError";
+
+interface RouteTimingRecord {
+  routeId: string;
+  sourceTabId: number;
+  disposition: LinkDisposition;
+  startedAt: number;
+  stage: RouteTimingStage;
+  elapsedMs: Partial<Record<RouteTimingStage, number>>;
+  // The native response acknowledges dispatch, not a visible destination window.
+  destinationVisibilityConfirmed: false;
+  outcome?: RouteTimingOutcome;
+}
+
+function isRouteTimingRecord(value: unknown): value is RouteTimingRecord {
+  if (!value || typeof value !== "object") return false;
+  const record = value as Partial<RouteTimingRecord>;
+  return typeof record.routeId === "string" && typeof record.startedAt === "number" &&
+    typeof record.sourceTabId === "number" && typeof record.elapsedMs === "object" &&
+    record.elapsedMs !== null;
+}
+
+async function pruneRouteTimings(): Promise<void> {
+  const state = await chrome.storage.session.get(null);
+  const entries = Object.entries(state).filter(([key, value]) =>
+    key.startsWith(ROUTE_TIMING_PREFIX) && isRouteTimingRecord(value),
+  ) as [string, RouteTimingRecord][];
+  const routes = new Map(entries.map(([, record]) => [record.routeId, record.startedAt]));
+  const retained = new Set([...routes.entries()]
+    .sort(([leftId, leftTime], [rightId, rightTime]) => rightTime - leftTime || rightId.localeCompare(leftId))
+    .slice(0, MAX_ROUTE_TIMINGS)
+    .map(([id]) => id));
+  const expired = entries.filter(([, record]) => !retained.has(record.routeId)).map(([key]) => key);
+  if (expired.length) await chrome.storage.session.remove(expired);
+}
+
+async function persistRouteTiming(record: RouteTimingRecord): Promise<void> {
+  try {
+    // Separate stage keys let writes run without delaying a close or native launch,
+    // and prevent an earlier write from overwriting a later stage.
+    await chrome.storage.session.set({ [`${ROUTE_TIMING_PREFIX}${record.routeId}:${record.stage}`]: record });
+    await pruneRouteTimings();
+  } catch {
+    // Optional diagnostics must never affect routing.
+  }
+}
+
+function startRouteTiming(sourceTabId: number, disposition: LinkDisposition, startedAt: number): RouteTimingRecord {
+  const record: RouteTimingRecord = {
+    routeId: crypto.randomUUID(),
+    sourceTabId,
+    disposition,
+    startedAt,
+    stage: "request",
+    elapsedMs: { request: 0 },
+    destinationVisibilityConfirmed: false,
+  };
+  void persistRouteTiming(record);
+  return record;
+}
+
+function advanceRouteTiming(
+  record: RouteTimingRecord,
+  stage: RouteTimingStage,
+  outcome?: RouteTimingOutcome,
+  timestamp = Date.now(),
+): RouteTimingRecord {
+  const updated: RouteTimingRecord = {
+    ...record,
+    stage,
+    elapsedMs: { ...record.elapsedMs, [stage]: Math.max(0, timestamp - record.startedAt) },
+    ...(outcome ? { outcome } : {}),
+  };
+  void persistRouteTiming(updated);
+  return updated;
 }
 
 async function sendNative(request: NativeRequest): Promise<NativeResponse> {
@@ -250,6 +331,7 @@ async function queueRouteAfterSourceClose(
   url: string,
   sourceProfileDirectory: string,
   targetProfileDirectory: string,
+  timing: RouteTimingRecord,
 ): Promise<void> {
   const key = pendingClosedRouteKey(tabId);
   let replacementTabId: number | undefined;
@@ -263,6 +345,7 @@ async function queueRouteAfterSourceClose(
         ...(typeof sourceWindowId === "number" ? { sourceWindowId } : {}),
         ...(typeof replacementTabId === "number" ? { replacementTabId } : {}),
         expiresAt: Date.now() + SESSION_ROUTE_TTL_MS,
+        timing,
       } satisfies PendingClosedRouteRecord,
     });
     await closeSourceTab(tabId);
@@ -310,22 +393,29 @@ async function openClosedSourceFallback(
 }
 
 async function handleClosedSourceRoute(tabId: number): Promise<void> {
+  const sourceClosedAt = Date.now();
   const key = pendingClosedRouteKey(tabId);
   const state = await chrome.storage.session.get(key);
   const record = state[key];
   if (!isPendingClosedRouteRecord(record)) return;
+  let timing = isRouteTimingRecord(record.timing)
+    ? advanceRouteTiming(record.timing, "sourceClosed", undefined, sourceClosedAt)
+    : null;
   await chrome.storage.session.remove(key);
 
   try {
+    if (timing) timing = advanceRouteTiming(timing, "nativeStart");
     const response = await sendNative({
       operation: "routeUrl",
       url: record.url,
       sourceProfileDirectory: record.sourceProfileDirectory,
       targetProfileDirectory: record.targetProfileDirectory,
     });
+    if (timing) timing = advanceRouteTiming(timing, "nativeAck", response.routed === true ? "routed" : "notRouted");
     if (response.routed === true) return;
     await openClosedSourceFallback(record.sourceWindowId, record.url, record.replacementTabId);
   } catch (error) {
+    if (timing) advanceRouteTiming(timing, "failed", "nativeAck" in timing.elapsedMs ? "fallbackError" : "nativeError");
     const message = error instanceof Error ? error.message : "Routing failed.";
     await chrome.storage.local.set({
       [STORAGE_KEYS.connected]: false,
@@ -480,6 +570,7 @@ async function routeURL(
   message: Extract<RuntimeMessage, { type: "ROUTE_URL" }>,
   sender: chrome.runtime.MessageSender,
 ): Promise<RouteResponse> {
+  const requestedAt = Date.now();
   if (!isSupportedWebURL(message.url) || typeof sender.tab?.id !== "number") {
     return { routed: false, reason: "invalidRequest" };
   }
@@ -500,6 +591,7 @@ async function routeURL(
     return { routed: false, fallbackOpened: true, reason: "sameProfile" };
   }
 
+  let timing = startRouteTiming(sender.tab.id, message.disposition, requestedAt);
   try {
     if (shouldCloseSourceAfterRoute(message.disposition)) {
       await queueRouteAfterSourceClose(
@@ -508,19 +600,25 @@ async function routeURL(
         message.url,
         binding,
         rule.targetProfileDirectory,
+        timing,
       );
       return { routed: true, reason: "sourceClosed" };
     }
+    timing = advanceRouteTiming(timing, "nativeStart");
     const response = await sendNative({
       operation: "routeUrl",
       url: message.url,
       sourceProfileDirectory: binding,
       targetProfileDirectory: rule.targetProfileDirectory,
     });
+    timing = advanceRouteTiming(timing, "nativeAck", response.routed === true ? "routed" : "notRouted");
     if (response.routed === true) return { routed: true, reason: response.reason };
     await openFallback(sender.tab.id, sender.tab.windowId, message.url, message.disposition);
     return { routed: false, fallbackOpened: true, reason: response.reason || "notRouted" };
   } catch (error) {
+    advanceRouteTiming(timing, "failed", shouldCloseSourceAfterRoute(message.disposition)
+      ? "sourceCloseError"
+      : "nativeAck" in timing.elapsedMs ? "fallbackError" : "nativeError");
     await chrome.storage.local.set({
       [STORAGE_KEYS.connected]: false,
       [STORAGE_KEYS.lastError]: error instanceof Error ? error.message : "Routing failed.",
@@ -544,6 +642,7 @@ async function routeNavigation(
   message: Extract<RuntimeMessage, { type: "ROUTE_NAVIGATION" }>,
   sender: chrome.runtime.MessageSender,
 ): Promise<RouteResponse> {
+  const requestedAt = Date.now();
   const tabId = sender.tab?.id;
   if (!isSupportedWebURL(message.url) || typeof tabId !== "number") {
     return { routed: false, reason: "invalidRequest" };
@@ -561,6 +660,7 @@ async function routeNavigation(
     return { routed: false, fallbackOpened: true, reason: "staleOrSameProfile" };
   }
 
+  const timing = startRouteTiming(tabId, "current-tab", requestedAt);
   try {
     await queueRouteAfterSourceClose(
       tabId,
@@ -568,9 +668,11 @@ async function routeNavigation(
       message.url,
       binding,
       rule.targetProfileDirectory,
+      timing,
     );
     return { routed: true, reason: "sourceClosed" };
   } catch (error) {
+    advanceRouteTiming(timing, "failed", "sourceCloseError");
     const messageText = error instanceof Error ? error.message : "Routing failed.";
     await chrome.storage.local.set({
       [STORAGE_KEYS.connected]: false,
