@@ -22,6 +22,7 @@ import type {
 
 const NATIVE_HOST = "dev.profiletrafficcontrol.nativehost";
 const REFRESH_ALARM = "profile-traffic-control-refresh";
+const PROFILE_DETECTION_ERROR = "Chrome could not identify this profile. Links will stay in this window.";
 const NAVIGATION_BYPASS_PREFIX = "navigationBypass:";
 const PENDING_CLOSED_ROUTE_PREFIX = "pendingClosedRoute:";
 const NAVIGATION_BYPASS_RULE_BASE = 1_000_000;
@@ -99,6 +100,22 @@ async function syncNavigationRedirectRules(
     removeRuleIds: existingRules.map((rule) => rule.id),
     addRules: supportedRules,
   });
+}
+
+async function applyNavigationRules(snapshot: RuleSnapshot, profileBinding: string | null): Promise<string | null> {
+  try {
+    await syncNavigationRedirectRules(snapshot, profileBinding);
+    return null;
+  } catch (error) {
+    try {
+      await clearNavigationRedirectRules();
+    } catch {
+      // Keep the original rule-sync error for the rules page.
+    }
+    return error instanceof Error
+      ? `Address-bar routing unavailable: ${error.message}`
+      : "Address-bar routing is unavailable.";
+  }
 }
 
 function navigationBypassKey(tabId: number): string {
@@ -360,32 +377,20 @@ async function refreshNativeData(): Promise<ExtensionStatus> {
       : [];
     const snapshot = isRuleSnapshot(snapshotResponse.snapshot) ? snapshotResponse.snapshot : null;
     if (!snapshot) throw new Error("The native helper did not provide a valid rule snapshot.");
-    const currentState = await chrome.storage.local.get(STORAGE_KEYS.profileBinding);
-    let profileBinding = resolveProfileBinding(currentState.profileBinding, profiles, null);
-    if (!profileBinding) {
-      const identifiedDirectory = await identifyCurrentProfile(profiles);
-      profileBinding = resolveProfileBinding(null, profiles, identifiedDirectory);
-    }
-    let navigationRoutingError: string | null = null;
-    try {
-      await syncNavigationRedirectRules(snapshot, profileBinding);
-    } catch (error) {
-      try {
-        await clearNavigationRedirectRules();
-      } catch {
-        // Keep the original rule-sync error for the popup.
-      }
-      navigationRoutingError = error instanceof Error
-        ? `Address-bar routing unavailable: ${error.message}`
-        : "Address-bar routing is unavailable.";
-    }
+    // The current Chrome identity is authoritative, including after sign-in changes.
+    // Never reuse an old manual selection when Chrome cannot identify this profile.
+    const identifiedDirectory = await identifyCurrentProfile(profiles);
+    const profileBinding = resolveProfileBinding(profiles, identifiedDirectory);
+    const navigationRoutingError = await applyNavigationRules(snapshot, profileBinding);
     const lastSyncAt = Date.now();
     await chrome.storage.local.set({
       [STORAGE_KEYS.connected]: health.ok,
       [STORAGE_KEYS.profileBinding]: profileBinding,
       [STORAGE_KEYS.profiles]: profiles,
       [STORAGE_KEYS.ruleSnapshot]: snapshot,
-      [STORAGE_KEYS.lastError]: navigationRoutingError,
+      [STORAGE_KEYS.lastError]: navigationRoutingError ?? (profileBinding
+        ? null
+        : PROFILE_DETECTION_ERROR),
       [STORAGE_KEYS.lastSyncAt]: lastSyncAt,
     });
   } catch (error) {
@@ -397,6 +402,7 @@ async function refreshNativeData(): Promise<ExtensionStatus> {
     }
     await chrome.storage.local.set({
       [STORAGE_KEYS.connected]: false,
+      [STORAGE_KEYS.profileBinding]: null,
       [STORAGE_KEYS.lastError]: message,
     });
   }
@@ -424,24 +430,6 @@ async function getStatus(): Promise<ExtensionStatus> {
   };
 }
 
-async function setProfileBinding(profileDirectory: string): Promise<ExtensionStatus> {
-  const response = await sendNative({ operation: "listProfiles" });
-  const profiles = Array.isArray(response.profiles) ? response.profiles.filter(isChromeProfile) : [];
-  if (!profiles.some((profile) => profile.directory === profileDirectory)) {
-    throw new Error("That Chrome profile no longer exists.");
-  }
-  await chrome.storage.local.set({
-    [STORAGE_KEYS.profileBinding]: profileDirectory,
-    [STORAGE_KEYS.profiles]: profiles,
-  });
-  const state = await chrome.storage.local.get(STORAGE_KEYS.ruleSnapshot);
-  if (isRuleSnapshot(state.ruleSnapshot)) {
-    await syncNavigationRedirectRules(state.ruleSnapshot, profileDirectory);
-  }
-  await updateActionStatus();
-  return getStatus();
-}
-
 async function saveConfig(config: RouterConfig): Promise<ExtensionStatus> {
   if (!isRouterConfig(config)) throw new Error("The rules configuration is invalid.");
   const profileResponse = await sendNative({ operation: "listProfiles" });
@@ -456,14 +444,15 @@ async function saveConfig(config: RouterConfig): Promise<ExtensionStatus> {
   const response = await sendNative({ operation: "saveConfig", config });
   const snapshot = isRuleSnapshot(response.snapshot) ? response.snapshot : null;
   if (!snapshot) throw new Error("The native helper did not return the saved rules.");
-  const state = await chrome.storage.local.get(STORAGE_KEYS.profileBinding);
-  const profileBinding = typeof state.profileBinding === "string" ? state.profileBinding : null;
-  await syncNavigationRedirectRules(snapshot, profileBinding);
+  const identifiedDirectory = await identifyCurrentProfile(profiles);
+  const profileBinding = resolveProfileBinding(profiles, identifiedDirectory);
+  const navigationRoutingError = await applyNavigationRules(snapshot, profileBinding);
   await chrome.storage.local.set({
     [STORAGE_KEYS.connected]: true,
+    [STORAGE_KEYS.profileBinding]: profileBinding,
     [STORAGE_KEYS.profiles]: profiles,
     [STORAGE_KEYS.ruleSnapshot]: snapshot,
-    [STORAGE_KEYS.lastError]: null,
+    [STORAGE_KEYS.lastError]: navigationRoutingError ?? (profileBinding ? null : PROFILE_DETECTION_ERROR),
     [STORAGE_KEYS.lastSyncAt]: Date.now(),
   });
   await updateActionStatus();
@@ -604,8 +593,6 @@ async function handleMessage(message: RuntimeMessage, sender: chrome.runtime.Mes
       return getStatus();
     case "REFRESH":
       return refreshNativeData();
-    case "SET_PROFILE_BINDING":
-      return setProfileBinding(message.profileDirectory);
     case "SAVE_CONFIG":
       return saveConfig(message.config);
     case "ROUTE_NAVIGATION":
@@ -627,6 +614,10 @@ chrome.runtime.onInstalled.addListener(() => {
 
 chrome.runtime.onStartup.addListener(() => {
   void initialize();
+});
+
+chrome.action.onClicked.addListener(() => {
+  void chrome.runtime.openOptionsPage();
 });
 
 chrome.identity.onSignInChanged.addListener(() => {

@@ -30,15 +30,12 @@ async function bundle(entry: string, format: "esm" | "iife"): Promise<void> {
 await Promise.all([
   bundle("background.ts", "esm"),
   bundle("content.ts", "iife"),
-  bundle("popup.ts", "iife"),
   bundle("options.ts", "iife"),
   bundle("route.ts", "iife"),
 ]);
 
 await Promise.all([
   copyFile(join(root, "extension", "manifest.json"), join(output, "manifest.json")),
-  copyFile(join(root, "extension", "popup.html"), join(output, "popup.html")),
-  copyFile(join(root, "extension", "popup.css"), join(output, "popup.css")),
   copyFile(join(root, "extension", "options.html"), join(output, "options.html")),
   copyFile(join(root, "extension", "options.css"), join(output, "options.css")),
   copyFile(join(root, "extension", "route.html"), join(output, "route.html")),

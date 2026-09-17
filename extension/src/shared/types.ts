@@ -68,7 +68,6 @@ export interface ExtensionStatus {
 export type RuntimeMessage =
   | { type: "GET_STATUS" }
   | { type: "REFRESH" }
-  | { type: "SET_PROFILE_BINDING"; profileDirectory: string }
   | { type: "SAVE_CONFIG"; config: RouterConfig }
   | { type: "ROUTE_NAVIGATION"; url: string }
   | {

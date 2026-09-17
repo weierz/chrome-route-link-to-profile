@@ -24,8 +24,7 @@
   },
   "options_page": "options.html",
   "action": {
-    "default_title": "Profile Traffic Control",
-    "default_popup": "popup.html",
+    "default_title": "Profile Traffic Control — Rules",
     "default_icon": {
       "16": "icons/icon-16.png",
       "48": "icons/icon-48.png",

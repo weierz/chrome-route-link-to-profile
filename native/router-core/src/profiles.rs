@@ -53,6 +53,10 @@ impl ProfileDiscovery {
             if matches.len() == 1 {
                 return Ok(Some(matches[0].profile.clone()));
             }
+            if matches.len() > 1 {
+                // A shared account cannot distinguish two Chrome profiles.
+                return Ok(None);
+            }
         }
         if let Some(email) = normalized(email) {
             let matches: Vec<_> = records
@@ -154,8 +158,7 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
 
-    #[test]
-    fn discovers_and_identifies_local_profiles() {
+    fn discovery_for_profiles(info_cache: Value) -> (tempfile::TempDir, ProfileDiscovery) {
         let directory = tempfile::tempdir().unwrap();
         let chrome = directory.path().join("chrome");
         std::fs::create_dir_all(chrome.join("Default")).unwrap();
@@ -163,10 +166,7 @@ mod tests {
         std::fs::write(
             chrome.join("Local State"),
             serde_json::to_vec(&serde_json::json!({
-                "profile": { "info_cache": {
-                    "Default": { "name": "Personal", "gaia_id": "personal", "user_name": "me@example.com" },
-                    "Profile 1": { "name": "Work", "gaia_id": "work", "user_name": "work@example.com" }
-                }}
+                "profile": { "info_cache": info_cache }
             })).unwrap(),
         ).unwrap();
         let paths = AppPaths {
@@ -177,7 +177,15 @@ mod tests {
             native_host_manifest_path: directory.path().join("manifest.json"),
             chrome_executable_path: PathBuf::from("/fake/chrome"),
         };
-        let discovery = ProfileDiscovery::new(paths);
+        (directory, ProfileDiscovery::new(paths))
+    }
+
+    #[test]
+    fn discovers_and_identifies_local_profiles() {
+        let (_directory, discovery) = discovery_for_profiles(serde_json::json!({
+            "Default": { "name": "Personal", "gaia_id": "personal", "user_name": "me@example.com" },
+            "Profile 1": { "name": "Work", "gaia_id": "work", "user_name": "work@example.com" }
+        }));
         assert_eq!(discovery.profiles().unwrap()[0].directory, "Default");
         assert_eq!(
             discovery
@@ -195,5 +203,30 @@ mod tests {
                 .directory,
             "Default"
         );
+    }
+
+    #[test]
+    fn ambiguous_account_does_not_fall_back_to_email() {
+        let (_directory, discovery) = discovery_for_profiles(serde_json::json!({
+            "Default": { "name": "Personal", "gaia_id": "shared", "user_name": "me@example.com" },
+            "Profile 1": { "name": "Work", "gaia_id": "shared" }
+        }));
+        assert!(discovery
+            .profile_matching(Some("shared"), Some("me@example.com"))
+            .unwrap()
+            .is_none());
+    }
+
+    #[test]
+    fn duplicate_emails_and_missing_identity_are_not_guessed() {
+        let (_directory, discovery) = discovery_for_profiles(serde_json::json!({
+            "Default": { "name": "Personal", "user_name": "me@example.com" },
+            "Profile 1": { "name": "Work", "user_name": "ME@example.com" }
+        }));
+        assert!(discovery
+            .profile_matching(None, Some("me@example.com"))
+            .unwrap()
+            .is_none());
+        assert!(discovery.profile_matching(None, None).unwrap().is_none());
     }
 }
