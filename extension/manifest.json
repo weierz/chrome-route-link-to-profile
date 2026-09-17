@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Profile Traffic Control",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Automatically open matching links in the right local Chrome profile.",
   "minimum_chrome_version": "120",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuKWVGWNggXgiGX0Iy0J96D4w7haRheGJlystgjo9uGJzqyBpfAQx2V93oj5ybOraf36kOgnwXlh6geNA9aIigKlVXF0NiijInWmHpJO7yUmS4fRqjLGTZh8uC0zcLj8+MAjynSNS7VWJKIUUvXctMj9q4763OpsHMifrzeYo99qft1u241M5j6J3obMTHiz36jP+Erq+EGN+BH1eYGLD5TcPuMWJl0k+LEMY4vkhW20N1Uup6ku1i8Hb3I/xCfoEfwIykv+wVISJ+xXABTS+QmESeLinTSI5j/nZ8XdB5B5k6hPbDHRkd/zJZyV4Xwhqp59ZMTOIJsAijd8JQPWE3wIDAQAB",

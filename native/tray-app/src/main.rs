@@ -1,6 +1,7 @@
 use anyhow::{Context, Result};
 use profile_traffic_control_core::{
-    bundled_native_host_path, install_native_host, AppPaths, ChromeLauncher, EXTENSION_ORIGIN,
+    bundled_native_host_path, install_native_host, open_extension_setup, prepare_bundled_extension,
+    AppPaths, ChromeLauncher, EXTENSION_ORIGIN,
 };
 use tray_icon::{
     menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem},
@@ -13,8 +14,26 @@ use winit::{
 };
 
 const OPEN_RULES_ID: &str = "open-rules";
-const REINSTALL_ID: &str = "reinstall-helper";
+const SETUP_EXTENSION_ID: &str = "setup-extension";
+const REPAIR_ID: &str = "repair-connection";
 const QUIT_ID: &str = "quit";
+
+thread_local! {
+    // GTK owns its menu on a dedicated thread; other platforms use the app thread.
+    static TRAY_STATUS: std::cell::RefCell<Option<MenuItem>> = const { std::cell::RefCell::new(None) };
+}
+
+fn update_tray_status(message: String) {
+    let update = move || TRAY_STATUS.with(|status| {
+        if let Some(item) = status.borrow().as_ref() {
+            item.set_text(message);
+        }
+    });
+    #[cfg(target_os = "linux")]
+    gtk::glib::MainContext::default().invoke(update);
+    #[cfg(not(target_os = "linux"))]
+    update();
+}
 
 #[derive(Debug)]
 enum UserEvent {
@@ -37,11 +56,13 @@ impl Application {
     fn build_tray(install_status: &str) -> Result<TrayIcon> {
         let menu = Menu::new();
         let status = MenuItem::new(install_status, false, None);
+        let setup = MenuItem::with_id(SETUP_EXTENSION_ID, "Set Up Chrome Extension…", true, None);
         let open_rules = MenuItem::with_id(OPEN_RULES_ID, "Open Extension Rules", true, None);
-        let reinstall = MenuItem::with_id(REINSTALL_ID, "Reinstall Chrome Helper", true, None);
+        let repair = MenuItem::with_id(REPAIR_ID, "Repair Chrome Connection", true, None);
         let separator = PredefinedMenuItem::separator();
         let quit = MenuItem::with_id(QUIT_ID, "Quit", true, None);
-        menu.append_items(&[&status, &open_rules, &reinstall, &separator, &quit])?;
+        menu.append_items(&[&status, &setup, &open_rules, &repair, &separator, &quit])?;
+        TRAY_STATUS.with(|item| *item.borrow_mut() = Some(status));
 
         Ok(TrayIconBuilder::new()
             .with_menu(Box::new(menu))
@@ -50,14 +71,34 @@ impl Application {
             .build()?)
     }
 
-    fn handle_menu(event_loop: &ActiveEventLoop, event: MenuEvent) {
-        if event.id == MenuId::new(OPEN_RULES_ID) {
-            if let Ok(paths) = AppPaths::live() {
-                let _ = ChromeLauncher::new(paths)
-                    .open_extension_rules(&format!("{EXTENSION_ORIGIN}options.html"));
+    fn show_status(&mut self, message: String) {
+        self.install_status = message.clone();
+        update_tray_status(message);
+    }
+
+    fn handle_menu(&mut self, event_loop: &ActiveEventLoop, event: MenuEvent) {
+        if event.id == MenuId::new(SETUP_EXTENSION_ID) {
+            self.show_status("Preparing Chrome extension…".to_string());
+            let message = match set_up_chrome_extension() {
+                Ok(()) => "Extension files ready — load or reload in Chrome".to_string(),
+                Err(error) => format!("Chrome extension setup failed: {error}"),
+            };
+            self.show_status(message);
+        } else if event.id == MenuId::new(OPEN_RULES_ID) {
+            let result = AppPaths::live().and_then(|paths| {
+                ChromeLauncher::new(paths)
+                    .open_extension_rules(&format!("{EXTENSION_ORIGIN}options.html"))
+            });
+            if let Err(error) = result {
+                self.show_status(format!("Could not open extension rules: {error}"));
             }
-        } else if event.id == MenuId::new(REINSTALL_ID) {
-            let _ = register_bundled_helper();
+        } else if event.id == MenuId::new(REPAIR_ID) {
+            self.show_status("Repairing Chrome connection…".to_string());
+            let message = match register_bundled_helper() {
+                Ok(()) => "Chrome connection repaired — extension required".to_string(),
+                Err(error) => format!("Chrome connection repair failed: {error}"),
+            };
+            self.show_status(message);
         } else if event.id == MenuId::new(QUIT_ID) {
             event_loop.exit();
         }
@@ -87,15 +128,18 @@ impl ApplicationHandler<UserEvent> for Application {
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
         match event {
-            UserEvent::Menu(event) => Self::handle_menu(event_loop, event),
+            UserEvent::Menu(event) => self.handle_menu(event_loop, event),
         }
     }
 }
 
 fn main() -> Result<()> {
-    let install_status = match register_bundled_helper() {
-        Ok(()) => "Chrome helper installed".to_string(),
-        Err(error) => format!("Helper setup failed: {error}"),
+    let setup = register_bundled_helper().and_then(|()| {
+        prepare_bundled_extension(&std::env::current_exe()?, &AppPaths::live()?).map(|_| ())
+    });
+    let install_status = match setup {
+        Ok(()) => "Chrome connection ready".to_string(),
+        Err(error) => format!("Chrome setup failed: {error}"),
     };
     let event_loop = EventLoop::<UserEvent>::with_user_event().build()?;
     event_loop.set_control_flow(ControlFlow::Wait);
@@ -124,6 +168,11 @@ fn register_bundled_helper() -> Result<()> {
     let executable = std::env::current_exe()?;
     let helper = bundled_native_host_path(&executable)?;
     install_native_host(&AppPaths::live()?, &helper)
+}
+
+fn set_up_chrome_extension() -> Result<()> {
+    register_bundled_helper()?;
+    open_extension_setup(&std::env::current_exe()?, &AppPaths::live()?)
 }
 
 fn load_icon() -> Result<Icon> {

@@ -1,6 +1,6 @@
 # Profile Traffic Control
 
-Profile Traffic Control routes links to the local Google Chrome profile where they belong. Version 0.2 uses a cross-platform Rust native layer and a Manifest V3 Chrome extension:
+Profile Traffic Control routes links to the local Google Chrome profile where they belong. Version 0.2.1 uses a cross-platform Rust native layer and a Manifest V3 Chrome extension:
 
 - The Chrome extension owns rule editing, profile binding, address-bar interception, and click interception.
 - The Rust native host validates routes and launches the selected Chrome profile.
@@ -41,12 +41,13 @@ bun run test
 ## Install the native app
 
 1. Move `dist/Profile Traffic Control.app` into `/Applications`.
-2. Open it once. The menu-bar app registers the bundled Rust native host for the current user.
+2. Open it once. The menu-bar app registers the bundled Rust native host and prepares the bundled extension in `~/Library/Application Support/Profile Traffic Control/extension`.
 3. The app may then remain open in the menu bar or be quit. Routing continues because Chrome starts the helper on demand.
 
 The app writes only:
 
 - `~/Library/Application Support/Profile Traffic Control/config.json`
+- `~/Library/Application Support/Profile Traffic Control/extension/` (managed extension files)
 - `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/dev.profiletrafficcontrol.nativehost.json`
 
 Windows registers the manifest under the current user's Chrome `NativeMessagingHosts` registry key. Linux installs the manifest under the current user's Google Chrome configuration directory.
@@ -55,11 +56,15 @@ Windows registers the manifest under the current user's Chrome `NativeMessagingH
 
 Repeat in every Chrome profile that participates in routing:
 
-1. Open `chrome://extensions`.
-2. Enable **Developer mode**.
-3. Click **Load unpacked** and select the absolute `dist/extension` directory.
+1. Choose **Set Up Chrome Extension…** from the app menu. It prepares the current bundled files, opens their folder, and opens Chrome’s extension settings.
+2. In each participating Chrome profile, open `chrome://extensions` and enable **Developer mode**.
+3. Click **Load unpacked** and select `~/Library/Application Support/Profile Traffic Control/extension`. For development, `dist/extension` remains available.
 4. Pin Profile Traffic Control. Clicking its icon opens the Rules page directly.
 5. The extension identifies the current profile automatically. No manual profile selection is needed. If several profiles are signed out or share the same account, Chrome cannot uniquely identify them; routing pauses until a unique identity is available.
+
+**Repair Chrome Connection** only repairs the native helper registration. It reports success or failure in the menu; it does not install the extension in Chrome.
+
+After updating the app, reopen it, then click **Reload** for the extension in every participating profile. Refresh existing web pages to update their content scripts. App packaging always rebuilds and bundles the extension, including when using `build:native`.
 
 The extension ID is stabilized as `mfkmhfnhilbgkpjjahamepgciodlagin`, matching the native host manifest.
 

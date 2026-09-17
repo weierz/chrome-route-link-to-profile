@@ -1,10 +1,10 @@
 {
   "name": "profile-traffic-control",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.2.1",
   "type": "module",
   "scripts": {
-    "build": "bun run build:extension && bun run build:native",
+    "build": "bun run build:native",
     "build:extension": "bun run scripts/build-extension.ts",
     "build:native": "bash scripts/package-rust.sh",
     "test": "bun test extension/tests && bash scripts/run-cargo.sh test --workspace",

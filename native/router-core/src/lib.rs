@@ -1,4 +1,5 @@
 mod config;
+mod extension_install;
 mod launcher;
 mod matcher;
 mod models;
@@ -9,6 +10,7 @@ mod registration;
 mod route_engine;
 
 pub use config::ConfigStore;
+pub use extension_install::{open_extension_setup, prepare_bundled_extension};
 pub use launcher::ChromeLauncher;
 pub use matcher::{find_matching_rule, is_supported_web_url, matches_rule};
 pub use models::*;
