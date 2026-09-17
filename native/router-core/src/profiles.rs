@@ -1,6 +1,21 @@
 use crate::{AppPaths, ChromeProfile};
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
 use serde_json::Value;
+use std::io;
+
+#[cfg(target_os = "macos")]
+const PROFILE_ACCESS_DENIED: &str = "macOS blocked access to Chrome profile data. Restore Profile Traffic Control’s permission to read Google Chrome data, then try again.";
+#[cfg(not(target_os = "macos"))]
+const PROFILE_ACCESS_DENIED: &str = "Access to Chrome profile data was denied. Restore permission to read Google Chrome data, then try again.";
+
+fn profile_read_error(error: io::Error) -> anyhow::Error {
+    let message = match error.kind() {
+        io::ErrorKind::PermissionDenied => PROFILE_ACCESS_DENIED,
+        io::ErrorKind::NotFound => "Google Chrome profile metadata was not found.",
+        _ => "Could not read Chrome profile metadata.",
+    };
+    anyhow::Error::new(error).context(message)
+}
 
 #[derive(Clone, Debug)]
 struct ProfileRecord {
@@ -85,12 +100,10 @@ impl ProfileDiscovery {
     }
 
     fn records(&self) -> Result<Vec<ProfileRecord>> {
-        if !self.paths.chrome_local_state_path.is_file() {
-            bail!("Google Chrome profile metadata was not found.");
-        }
+        // Read directly: is_file() hides permission errors as a missing file.
         let root: Value = serde_json::from_slice(
             &std::fs::read(&self.paths.chrome_local_state_path)
-                .context("Could not read Chrome profile metadata.")?,
+                .map_err(profile_read_error)?,
         )
         .context("Chrome profile metadata is malformed.")?;
         let info_cache = root
@@ -228,5 +241,35 @@ mod tests {
             .unwrap()
             .is_none());
         assert!(discovery.profile_matching(None, None).unwrap().is_none());
+    }
+
+    #[test]
+    fn permission_denial_preserves_the_cause_and_explains_recovery() {
+        let error = profile_read_error(io::Error::from(io::ErrorKind::PermissionDenied));
+        assert_eq!(error.to_string(), PROFILE_ACCESS_DENIED);
+        assert_eq!(
+            error.downcast_ref::<io::Error>().unwrap().kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        assert!(error.to_string().contains("Restore"));
+        assert!(!error.to_string().contains("not found"));
+        #[cfg(unix)]
+        for code in [1, 13] {
+            assert_eq!(profile_read_error(io::Error::from_raw_os_error(code)).to_string(), PROFILE_ACCESS_DENIED);
+        }
+    }
+
+    #[test]
+    fn missing_and_malformed_metadata_remain_distinct_from_access_denial() {
+        let (_directory, discovery) = discovery_for_profiles(serde_json::json!({}));
+        std::fs::write(&discovery.paths.chrome_local_state_path, b"not-json").unwrap();
+        assert_eq!(
+            discovery.profiles().unwrap_err().to_string(),
+            "Chrome profile metadata is malformed."
+        );
+        std::fs::remove_file(&discovery.paths.chrome_local_state_path).unwrap();
+        let missing = discovery.profiles().unwrap_err();
+        assert_eq!(missing.to_string(), "Google Chrome profile metadata was not found.");
+        assert_eq!(missing.downcast_ref::<io::Error>().unwrap().kind(), io::ErrorKind::NotFound);
     }
 }

@@ -9,10 +9,19 @@ use url::Url;
 fn main() {
     let response = run().unwrap_or_else(|error| {
         eprintln!("ProfileTrafficControlNativeHost: {error:#}");
-        NativeResponse::failure(error.to_string())
+        NativeResponse::failure(native_error_message(&error))
     });
     if let Err(error) = write_framed_message(&mut stdout().lock(), &response) {
         eprintln!("ProfileTrafficControlNativeHost: {error:#}");
+    }
+}
+
+fn native_error_message(error: &anyhow::Error) -> String {
+    // Preserve useful OS details without exposing arbitrary parser/error payloads.
+    let io_error = error.chain().skip(1).find_map(|cause| cause.downcast_ref::<std::io::Error>());
+    match io_error {
+        Some(cause) => format!("{error} ({cause})"),
+        None => error.to_string(),
     }
 }
 
@@ -102,5 +111,25 @@ fn handle(request: NativeRequest) -> Result<NativeResponse> {
         operation => Ok(NativeResponse::failure(format!(
             "Unsupported native operation: {operation}"
         ))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_error_retains_the_underlying_os_code() {
+        let error = anyhow::Error::new(std::io::Error::from_raw_os_error(1))
+            .context("Access to Chrome profile data was denied.");
+        let message = native_error_message(&error);
+        assert!(message.starts_with("Access to Chrome profile data was denied."));
+        assert!(message.contains("os error 1"));
+    }
+
+    #[test]
+    fn native_error_does_not_expand_non_io_payloads() {
+        let error = anyhow!("private parser content").context("Chrome profile metadata is malformed.");
+        assert_eq!(native_error_message(&error), "Chrome profile metadata is malformed.");
     }
 }

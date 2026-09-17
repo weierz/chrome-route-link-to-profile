@@ -164,11 +164,11 @@ function renderStatus(status: ExtensionStatus): void {
   } else {
     profileElement.textContent = "Current profile unavailable";
   }
-  const issue = !connected
+  const issue = status.lastError || (!connected
     ? "Couldn’t connect. Open the Profile Traffic Control app, then try again."
     : !currentProfile
       ? "Chrome couldn’t identify this profile. Sign in to Chrome with a unique account, then try again. Links will open here until the profile is identified."
-      : status.lastError;
+      : null);
   element<HTMLElement>("connection-notice").hidden = !issue;
   element<HTMLElement>("connection-message").textContent = issue || "";
 }
@@ -293,7 +293,11 @@ async function loadRules(): Promise<void> {
     setStatus(saveUnverified
       ? "Couldn’t confirm the saved rules. Keep this page open and use Check saved rules to retry."
       : error instanceof Error ? error.message : "Couldn’t load rules.", "error");
-    if (!config) element<HTMLDivElement>("loading-state").textContent = "Rules couldn’t be loaded. Try refreshing.";
+    if (!config) {
+      element<HTMLDivElement>("loading-state").textContent = "Rules couldn’t be loaded. Resolve the issue above, then try again.";
+      element<HTMLElement>("routing-state").textContent = "Unavailable";
+      element<HTMLElement>("routing-description").textContent = "Routing is unavailable until your rules can be loaded.";
+    }
   } finally {
     busy = false;
     updateControls();
