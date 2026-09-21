@@ -1,4 +1,4 @@
-import type { RouteRule, RuleSnapshot } from "./types";
+import type { ChromeProfile, RouteRule, RuleSnapshot } from "./types";
 
 export function isSupportedWebURL(value: string | URL): boolean {
   try {
@@ -31,12 +31,12 @@ export function matchesRule(rule: RouteRule, url: URL): boolean {
   return normalizedPattern !== null && normalizedPattern === url.href;
 }
 
-export function findMatchingRule(urlValue: string | URL, snapshot: RuleSnapshot | null): RouteRule | null {
+export function findMatchingRule(urlValue: string | URL, snapshot: RuleSnapshot | null, profiles?: ChromeProfile[]): RouteRule | null {
   if (!snapshot?.enabled) return null;
   try {
     const url = typeof urlValue === "string" ? new URL(urlValue) : urlValue;
     if (!isSupportedWebURL(url)) return null;
-    return snapshot.rules.find((rule) => matchesRule(rule, url)) ?? null;
+    return snapshot.rules.find((rule) => (!profiles || profiles.some((profile) => profile.directory === rule.targetProfileDirectory)) && matchesRule(rule, url)) ?? null;
   } catch {
     return null;
   }

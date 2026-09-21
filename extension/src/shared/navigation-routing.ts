@@ -1,5 +1,5 @@
 import { isSupportedWebURL, normalizedURLString } from "./matcher";
-import type { RuleSnapshot } from "./types";
+import type { ChromeProfile, RuleSnapshot } from "./types";
 
 export interface NavigationRoutingRule {
   id: number;
@@ -35,13 +35,14 @@ export function buildNavigationRoutingRules(
   snapshot: RuleSnapshot | null,
   profileBinding: string | null,
   routePageURL: string,
+  profiles?: ChromeProfile[],
 ): NavigationRoutingRule[] {
   if (!snapshot?.enabled || !profileBinding) return [];
 
   const rules: NavigationRoutingRule[] = [];
   for (const [index, rule] of snapshot.rules.entries()) {
     if (rules.length >= MAX_NAVIGATION_RULES) break;
-    if (!rule.enabled) continue;
+    if (!rule.enabled || (profiles && !profiles.some((profile) => profile.directory === rule.targetProfileDirectory))) continue;
     const regexFilter = regexForRule(rule.matchType, rule.pattern);
     if (!regexFilter) continue;
     rules.push({

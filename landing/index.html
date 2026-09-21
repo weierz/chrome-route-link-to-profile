@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#fafafa" />
+    <meta
+      name="description"
+      content="Work and personal links, in the right Chrome profile. Profile Traffic Control routes links automatically and keeps everything local."
+    />
+    <title>Profile Traffic Control — Work and personal, kept separate.</title>
+    <link rel="icon" href="./icon.png" type="image/png" />
+    <link rel="stylesheet" href="./styles.css" />
+    <script src="./script.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <svg
+      class="symbol-library"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+    >
+      <symbol id="arrow" viewBox="0 0 24 24">
+        <path d="M4 12h15m-6-6 6 6-6 6" />
+      </symbol>
+      <symbol id="check" viewBox="0 0 24 24">
+        <path d="m5 12 4 4L19 6" />
+      </symbol>
+      <symbol id="work" viewBox="0 0 24 24">
+        <rect x="3" y="7" width="18" height="14" rx="3" />
+        <path
+          d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 12a22 22 0 0 0 18 0M10 13v3h4v-3"
+        />
+      </symbol>
+      <symbol id="personal" viewBox="0 0 24 24">
+        <circle cx="12" cy="8" r="3.5" />
+        <path d="M5 21v-2a7 7 0 0 1 14 0v2" />
+      </symbol>
+      <symbol id="document" viewBox="0 0 24 24">
+        <path
+          d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zm0 0v6h6M8 13h8M8 17h6"
+        />
+      </symbol>
+      <symbol id="video" viewBox="0 0 24 24">
+        <rect x="2" y="5" width="20" height="14" rx="4" />
+        <path d="m10 9 5 3-5 3z" />
+      </symbol>
+      <symbol id="lock" viewBox="0 0 24 24">
+        <rect x="5" y="10" width="14" height="11" rx="3" />
+        <path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2" />
+      </symbol>
+    </svg>
+    <header class="site-header wrap">
+      <a class="brand" href="#" aria-label="Profile Traffic Control home"
+        ><img src="./icon.png" width="36" height="36" alt="" /><span
+          >Profile Traffic Control</span
+        ></a
+      >
+      <nav aria-label="Main">
+        <a href="#how-it-works">How it works</a><a href="#faq">FAQ</a>
+      </nav>
+      <a class="button button-small" href="#setup"
+        >Get started <svg aria-hidden="true"><use href="#arrow" /></svg
+      ></a>
+    </header>
+    <main id="main" tabindex="-1">
+      <section class="hero wrap">
+        <p class="eyebrow">FOR YOUR TWO EVERYDAYS</p>
+        <h1>
+          <span class="work-text">Work.</span>
+          <span class="personal-text">Personal.</span><br />Kept separate.
+        </h1>
+        <p class="hero-copy">
+          Your links, automatically opened in the right Chrome profile.
+        </p>
+        <a class="button hero-cta" href="#setup"
+          >Get started <svg aria-hidden="true"><use href="#arrow" /></svg
+        ></a>
+        <p class="availability">macOS + Chrome · No account needed</p>
+        <div class="demo" id="demo" data-active="work">
+          <div class="demo-topline">
+            <span>ONE CLICK. THE RIGHT PROFILE.</span
+            ><span>Try a link <span aria-hidden="true">↙</span></span>
+          </div>
+          <div class="routing-diagram">
+            <div class="link-column">
+              <p class="diagram-label">YOUR LINK</p>
+              <button class="link-card" data-route="work" aria-pressed="true">
+                <span class="service-icon work-tint"
+                  ><svg aria-hidden="true"><use href="#document" /></svg></span
+                ><span
+                  ><strong>docs.google.com</strong
+                  ><small>Team documents</small></span
+                ><svg class="link-arrow" aria-hidden="true">
+                  <use href="#arrow" />
+                </svg>
+              </button>
+              <button
+                class="link-card"
+                data-route="personal"
+                aria-pressed="false"
+              >
+                <span class="service-icon personal-tint"
+                  ><svg aria-hidden="true"><use href="#video" /></svg></span
+                ><span
+                  ><strong>youtube.com</strong
+                  ><small>Your downtime</small></span
+                ><svg class="link-arrow" aria-hidden="true">
+                  <use href="#arrow" />
+                </svg>
+              </button>
+            </div>
+            <div class="route-center" aria-hidden="true">
+              <svg
+                class="route-lines"
+                viewBox="0 0 400 180"
+                preserveAspectRatio="none"
+              >
+                <path
+                  d="M0 40H60C115 40 110 90 160 90H240C290 90 285 40 340 40H400"
+                />
+                <path
+                  d="M0 140H60C115 140 110 90 160 90H240C290 90 285 140 340 140H400"
+                />
+                <path
+                  class="route-highlight"
+                  data-path="work"
+                  d="M0 40H60C115 40 110 90 160 90H240C290 90 285 40 340 40H400"
+                />
+                <path
+                  class="route-highlight"
+                  data-path="personal"
+                  d="M0 140H60C115 140 110 90 160 90H240C290 90 285 140 340 140H400"
+                />
+              </svg>
+              <div class="router-node">
+                <img src="./icon.png" width="64" height="64" alt="" />
+              </div>
+            </div>
+            <div class="profile-column">
+              <p class="diagram-label">CHROME PROFILE</p>
+              <div class="profile-card" data-profile="work">
+                <span class="profile-avatar work-tint"
+                  ><svg aria-hidden="true"><use href="#work" /></svg></span
+                ><span
+                  ><strong>Work</strong><small>Your work account</small></span
+                ><span class="profile-check"
+                  ><svg aria-hidden="true"><use href="#check" /></svg
+                ></span>
+              </div>
+              <div class="profile-card" data-profile="personal">
+                <span class="profile-avatar personal-tint"
+                  ><svg aria-hidden="true"><use href="#personal" /></svg></span
+                ><span
+                  ><strong>Personal</strong
+                  ><small>Your personal account</small></span
+                ><span class="profile-check"
+                  ><svg aria-hidden="true"><use href="#check" /></svg
+                ></span>
+              </div>
+            </div>
+          </div>
+          <div class="demo-bottom">
+            <p id="route-status" role="status">
+              <strong>docs.google.com</strong> → <strong>Work</strong> profile
+            </p>
+            <span>Example rules</span>
+          </div>
+          <noscript
+            ><p class="no-script">
+              Enable JavaScript to try both examples.
+            </p></noscript
+          >
+        </div>
+        <p class="privacy-note">
+          <svg aria-hidden="true"><use href="#lock" /></svg> Local rules. No
+          tracking. No cloud.
+        </p>
+      </section>
+      <section class="how-section wrap" id="how-it-works">
+        <h2>Set once. Click as usual.</h2>
+        <ol class="steps" role="list">
+          <li>
+            <span>01</span>
+            <h3>Connect your profiles.</h3>
+            <p>Add the extension to Work and Personal.</p>
+          </li>
+          <li>
+            <span>02</span>
+            <h3>Choose where links go.</h3>
+            <p>Match a website to a Chrome profile.</p>
+          </li>
+          <li>
+            <span>03</span>
+            <h3>Let it handle the switch.</h3>
+            <p>Matching links open in the right place.</p>
+          </li>
+        </ol>
+      </section>
+      <section class="setup-section wrap" id="setup">
+        <div class="section-heading">
+          <h2>Make the connection.</h2>
+          <p>One Mac app. One Chrome extension.</p>
+        </div>
+        <div class="setup-panel">
+          <div class="setup-heading">
+            <img src="./icon.png" width="40" height="40" alt="" />
+            <div>
+              <h3>Profile Traffic Control</h3>
+              <p>macOS 13+ · Chrome 120+</p>
+            </div>
+            <span class="local-badge">Local install</span>
+          </div>
+          <details class="build-instructions">
+            <summary>
+              Setup instructions <span aria-hidden="true">+</span>
+            </summary>
+            <div>
+              <ol class="install-steps">
+                <li>
+                  <strong>Build the app.</strong>
+                  <p>
+                    With Bun and Rust installed, run these commands in your copy
+                    of the project:
+                  </p>
+                  <pre><code>bun install
+bun run build</code></pre>
+                  <p>
+                    Move <code>dist/Profile Traffic Control.app</code> to
+                    Applications and open it.
+                  </p>
+                </li>
+                <li>
+                  <strong>Connect Chrome.</strong>
+                  <p>
+                    Choose <b>Set Up Chrome Extension…</b> from the app menu. In
+                    each profile, open Chrome’s extensions page, enable
+                    <b>Developer mode</b>, and use <b>Load unpacked</b> to
+                    select:
+                  </p>
+                  <pre><code>~/Library/Application Support/Profile Traffic Control/extension</code></pre>
+                </li>
+                <li>
+                  <strong>Add a rule.</strong>
+                  <p>
+                    Click the extension icon, enter a URL pattern, and choose
+                    Work or Personal.
+                  </p>
+                </li>
+              </ol>
+              <p class="setup-note">
+                Source build only. No public download yet.
+              </p>
+            </div>
+          </details>
+        </div>
+      </section>
+      <section class="faq-section wrap" id="faq">
+        <h2>A few details.</h2>
+        <div class="faq-list">
+          <details>
+            <summary>
+              What happens to other links?<span aria-hidden="true">+</span>
+            </summary>
+            <p>
+              They open normally. You can edit rules or pause routing at any
+              time.
+            </p>
+          </details>
+          <details>
+            <summary>
+              Does it work with links from other apps?<span aria-hidden="true"
+                >+</span
+              >
+            </summary>
+            <p>
+              Yes. On macOS, set Profile Traffic Control as your default
+              browser. Links from Mail, Slack, and other apps then follow your
+              rules.
+            </p>
+          </details>
+          <details>
+            <summary>
+              Can I use my existing profiles?<span aria-hidden="true">+</span>
+            </summary>
+            <p>
+              Yes. Add the extension to each participating profile. Use distinct
+              signed-in accounts so Chrome can identify them automatically.
+            </p>
+          </details>
+        </div>
+      </section>
+    </main>
+    <footer class="site-footer wrap">
+      <a class="brand" href="#"
+        ><img src="./icon.png" width="25" height="25" alt="" /><span
+          >Profile Traffic Control</span
+        ></a
+      ><span>Work and life, in their own space.</span>
+    </footer>
+  </body>
+</html>

@@ -14,6 +14,7 @@ export interface RuleSnapshot {
   revision: number;
   enabled: boolean;
   rules: RouteRule[];
+  profileRouting?: Record<string, boolean>;
 }
 
 export interface RouterConfig extends RuleSnapshot {
@@ -32,7 +33,11 @@ export interface NativeRequest {
     | "getRuleSnapshot"
     | "identifyProfile"
     | "routeUrl"
-    | "saveConfig";
+    | "saveConfig"
+    | "setProfileRouting";
+  profileDirectory?: string;
+  enabled?: boolean;
+  onlyIfUnset?: boolean;
   url?: string;
   sourceProfileDirectory?: string;
   targetProfileDirectory?: string;
@@ -56,6 +61,7 @@ export interface NativeResponse {
 export type LinkDisposition = "current-tab" | "new-background-tab" | "new-foreground-tab";
 
 export interface ExtensionStatus {
+  profileRoutingEnabled: boolean;
   connected: boolean;
   lastError: string | null;
   lastSyncAt: number | null;
@@ -68,6 +74,7 @@ export interface ExtensionStatus {
 export type RuntimeMessage =
   | { type: "GET_STATUS" }
   | { type: "REFRESH" }
+  | { type: "SET_PROFILE_ROUTING"; enabled: boolean; profileDirectory?: string }
   | { type: "SAVE_CONFIG"; config: RouterConfig }
   | { type: "ROUTE_NAVIGATION"; url: string }
   | {

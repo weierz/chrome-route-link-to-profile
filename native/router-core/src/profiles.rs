@@ -102,8 +102,7 @@ impl ProfileDiscovery {
     fn records(&self) -> Result<Vec<ProfileRecord>> {
         // Read directly: is_file() hides permission errors as a missing file.
         let root: Value = serde_json::from_slice(
-            &std::fs::read(&self.paths.chrome_local_state_path)
-                .map_err(profile_read_error)?,
+            &std::fs::read(&self.paths.chrome_local_state_path).map_err(profile_read_error)?,
         )
         .context("Chrome profile metadata is malformed.")?;
         let info_cache = root
@@ -180,8 +179,10 @@ mod tests {
             chrome.join("Local State"),
             serde_json::to_vec(&serde_json::json!({
                 "profile": { "info_cache": info_cache }
-            })).unwrap(),
-        ).unwrap();
+            }))
+            .unwrap(),
+        )
+        .unwrap();
         let paths = AppPaths {
             support_directory: directory.path().join("support"),
             config_path: directory.path().join("support/config.json"),
@@ -255,7 +256,10 @@ mod tests {
         assert!(!error.to_string().contains("not found"));
         #[cfg(unix)]
         for code in [1, 13] {
-            assert_eq!(profile_read_error(io::Error::from_raw_os_error(code)).to_string(), PROFILE_ACCESS_DENIED);
+            assert_eq!(
+                profile_read_error(io::Error::from_raw_os_error(code)).to_string(),
+                PROFILE_ACCESS_DENIED
+            );
         }
     }
 
@@ -269,7 +273,13 @@ mod tests {
         );
         std::fs::remove_file(&discovery.paths.chrome_local_state_path).unwrap();
         let missing = discovery.profiles().unwrap_err();
-        assert_eq!(missing.to_string(), "Google Chrome profile metadata was not found.");
-        assert_eq!(missing.downcast_ref::<io::Error>().unwrap().kind(), io::ErrorKind::NotFound);
+        assert_eq!(
+            missing.to_string(),
+            "Google Chrome profile metadata was not found."
+        );
+        assert_eq!(
+            missing.downcast_ref::<io::Error>().unwrap().kind(),
+            io::ErrorKind::NotFound
+        );
     }
 }

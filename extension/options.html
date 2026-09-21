@@ -9,66 +9,59 @@
   <body>
     <header class="app-header">
       <div class="app-bar">
-        <span class="app-name"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 19 19 5M7 5h12v12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Profile Traffic Control</span>
+        <span class="app-name"><img src="icons/icon-48.png" width="24" height="24" alt="">Profile Traffic Control</span>
         <span id="current-profile" class="current-profile">Detecting profile…</span>
       </div>
     </header>
 
     <main>
-      <header class="page-heading">
-        <div><h1>Rules</h1><p>Choose where your links open.</p></div>
-        <button id="add-rule-button" class="primary" type="button" disabled><span aria-hidden="true">+</span> Add rule</button>
-      </header>
-
+      <div class="settings-tabs" role="tablist" aria-label="Routing settings">
+        <button id="rules-tab" type="button" role="tab" aria-controls="rules-panel" aria-selected="true">Rules</button>
+        <button id="profiles-tab" type="button" role="tab" aria-controls="profiles-panel" aria-selected="false" tabindex="-1">Profiles</button>
+      </div>
       <section id="connection-notice" class="notice" aria-label="Connection issue" hidden>
-        <p id="connection-message"></p>
+        <p id="connection-message" role="status" aria-live="polite"></p>
         <button id="retry-button" class="text-button" type="button">Try again</button>
       </section>
 
-      <section class="rules-section" aria-label="Routing rules">
-        <div class="routing-setting">
-          <div><h2>Link routing</h2><p id="routing-description">Open matching links in their assigned profiles.</p></div>
-          <label class="switch-control"><span id="routing-state">Checking…</span><input id="routing-enabled" class="switch" type="checkbox" role="switch" aria-label="Link routing" aria-describedby="routing-description" disabled></label>
-        </div>
+      <section id="rules-panel" role="tabpanel" aria-labelledby="rules-tab">
 
+      <header class="page-heading">
+        <div><div class="title-row"><h1>All rules</h1><label class="switch-control"><input id="routing-enabled" class="switch" type="checkbox" role="switch" aria-label="Link routing for all profiles" aria-describedby="routing-description" disabled></label></div><p id="routing-description" class="visually-hidden">Controls routing for all profiles.</p></div>
+        <button id="add-rule-button" aria-controls="rule-form" aria-expanded="false" class="primary" type="button" disabled><span aria-hidden="true">+</span> Add rule</button>
+      </header>
+
+      <section class="rules-section" aria-label="Routing rules">
         <div class="list-heading" aria-hidden="true"><span>Match</span><span>Open in</span></div>
-        <ol id="rules-list" class="rules-list" aria-label="Rules in matching order" aria-describedby="order-note"></ol>
+        <form id="rule-form" class="inline-add" hidden aria-label="Add rule">
+          <div class="new-match">
+            <select id="rule-match-type" name="matchType" aria-label="URL match type"><option value="contains">URL contains</option><option value="equals">Exact URL</option></select>
+            <input id="rule-pattern" name="pattern" type="text" placeholder="example.com" required autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="URL to match" aria-describedby="pattern-help">
+            <p id="pattern-help" class="visually-hidden"></p>
+          </div>
+          <select id="rule-target" name="target" required aria-label="Open in profile"></select>
+          <div class="new-actions"><button id="apply-rule-button" class="primary" type="submit">Add</button><button id="cancel-rule-button" class="text-button" type="button">Cancel</button></div>
+        </form>
+        <ol id="rules-list" class="rules-list" aria-label="Rules in matching order"></ol>
         <div id="empty-state" class="empty-state" hidden>
           <svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M6 26 26 6M10 6h16v16" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
           <h2>No rules yet</h2><p>Add a website and choose the profile to open it in.</p>
-          <button id="empty-add-button" class="text-button" type="button">Add your first rule</button>
         </div>
         <div id="loading-state" class="empty-state"><p>Loading rules…</p></div>
       </section>
 
-      <div class="list-notes"><p id="order-note">Rules run from top to bottom. The first match wins.</p><p>Other links open as usual.</p></div>
 
-      <footer class="page-footer">
-        <p id="save-status" role="status" aria-live="polite">Connecting…</p>
-        <button id="refresh-button" class="text-button" type="button">Refresh</button>
-        <div id="save-actions" class="save-actions" hidden>
-          <button id="discard-button" class="secondary" type="button">Discard</button>
-          <button id="save-button" class="primary" type="button">Save changes</button>
-        </div>
+      <footer id="undo-footer" class="page-footer" hidden>
+        <button id="undo-delete" class="text-button" type="button" hidden>Undo delete</button>
       </footer>
+      </section>
+      <section id="profiles-panel" role="tabpanel" aria-labelledby="profiles-tab" hidden>
+        <p id="profiles-paused" class="profiles-note" hidden>Routing is paused for all profiles.</p>
+        <ul id="profiles-list" class="profiles-list" aria-label="Chrome profiles"></ul>
+        <p id="profiles-empty" class="profiles-note" hidden>No Chrome profiles available.</p>
+      </section>
     </main>
 
-    <dialog id="rule-dialog" aria-labelledby="dialog-title">
-      <form id="rule-form" method="dialog">
-        <header class="dialog-heading"><h2 id="dialog-title">Add rule</h2><p>Open matching links in a specific Chrome profile.</p></header>
-        <div class="form-field">
-          <label for="rule-pattern">When the URL</label>
-          <div class="match-fields"><select id="rule-match-type" name="matchType" aria-label="URL match type"><option value="contains">contains</option><option value="equals">is exactly</option></select><input id="rule-pattern" name="pattern" type="text" placeholder="example.com" required autocomplete="off" autocapitalize="off" spellcheck="false" autofocus aria-describedby="pattern-help"></div>
-          <p id="pattern-help" class="field-help">Matches this text anywhere in the full URL.</p>
-        </div>
-        <div class="form-field"><label for="rule-target">Open in</label><select id="rule-target" name="target" required></select></div>
-        <div class="form-columns">
-          <div class="form-field"><label for="rule-name">Name <span class="optional">(optional)</span></label><input id="rule-name" name="name" type="text" placeholder="e.g. Work" autocomplete="off"></div>
-          <div class="form-field"><label for="rule-position">Rule order</label><select id="rule-position" name="position"></select></div>
-        </div>
-        <footer class="dialog-actions"><button id="delete-rule-button" class="text-button danger" type="button" hidden>Delete rule</button><div><button id="cancel-rule-button" class="secondary" type="button">Cancel</button><button id="apply-rule-button" class="primary" type="submit">Add rule</button></div></footer>
-      </form>
-    </dialog>
     <script src="options.js"></script>
   </body>
 </html>

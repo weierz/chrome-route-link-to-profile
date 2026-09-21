@@ -13,8 +13,12 @@ anyhow.workspace = true
 image.workspace = true
 profile-traffic-control-core = { path = "../router-core" }
 tray-icon.workspace = true
+url.workspace = true
 winit.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.5.2"
+objc2-foundation = { version = "0.2.2", features = ["NSArray", "NSString", "NSURL"] }

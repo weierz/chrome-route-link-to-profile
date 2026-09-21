@@ -13,7 +13,11 @@ export function isRuleSnapshot(value: unknown): value is RuleSnapshot {
     candidate.schemaVersion === 1 &&
     typeof candidate.revision === "number" &&
     typeof candidate.enabled === "boolean" &&
-    Array.isArray(candidate.rules)
+    Array.isArray(candidate.rules) &&
+    (candidate.profileRouting === undefined || (
+      candidate.profileRouting !== null && typeof candidate.profileRouting === "object" &&
+      !Array.isArray(candidate.profileRouting) && Object.values(candidate.profileRouting).every((value) => typeof value === "boolean")
+    ))
   );
 }
 

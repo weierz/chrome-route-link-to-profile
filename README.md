@@ -4,7 +4,8 @@ Profile Traffic Control routes links to the local Google Chrome profile where th
 
 - The Chrome extension owns rule editing, profile binding, address-bar interception, and click interception.
 - The Rust native host validates routes and launches the selected Chrome profile.
-- The optional Rust tray/menu-bar app installs the native host manifest and provides setup diagnostics.
+- The optional Rust tray/menu-bar app installs the native host manifest, routes links from other
+  macOS apps when selected as the default browser, and provides setup diagnostics.
 
 The tray app does not need to remain running. Chrome launches the native host only when a route needs another profile. Everything stays local; there is no account system, analytics, or network service.
 
@@ -51,6 +52,8 @@ If Rules says macOS blocked Chrome profile data, open **System Settings → Priv
 1. Move `dist/Profile Traffic Control.app` into `/Applications`.
 2. Open it once. The menu-bar app registers the bundled Rust native host and prepares the bundled extension in `~/Library/Application Support/Profile Traffic Control/extension`.
 3. The app may then remain open in the menu bar or be quit. Routing continues because Chrome starts the helper on demand.
+4. To route links from Mail, Slack, Notion, and other apps, choose **Profile Traffic Control**
+   as the default web browser in macOS System Settings.
 
 The app writes only:
 
@@ -78,21 +81,24 @@ The extension ID is stabilized as `mfkmhfnhilbgkpjjahamepgciodlagin`, matching t
 
 ## Edit rules
 
-Click the extension icon to open **Rules**. The page provides:
+Click the extension icon to open the options page directly, with two tabs:
 
-- Global enable or pause
-- Ordered `contains` and `equals` rules
-- Chrome profile destinations
-- Per-rule enable state
-- A focused rule editor with reordering and deletion
-- Explicit Save and Discard controls for pending changes
+- **Rules**: shared routing rules, the **All rules** master switch, destinations, and per-rule switches.
+- **Profiles**: one routing switch per Chrome profile. **This profile** marks the current one.
 
-Rules are stored in the native layer's local JSON file so every participating Chrome profile sees the same ordered configuration. Other profiles refresh within one minute; opening the Rules page syncs immediately. **Refresh** is also available when there are no pending changes.
+Profile switches control routing **from** that profile, not whether it can receive links. Preferences are stored in the native layer's local JSON file, so any participating profile can manage them. Existing local pauses migrate without overriding a preference already saved centrally. Links from other apps still follow the shared rules.
+
+The master switch takes precedence: when it is off, all profile switches show off and are disabled; turning it back on restores their saved preferences. Changes save automatically. Other profiles refresh within one minute; opening the options page syncs immediately. Native routing also checks the latest source-profile preference before launching a link.
 
 ## Behavior
 
 - Rules are evaluated top to bottom; the first enabled match wins.
+- Rules targeting a removed profile remain visible as **Profile unavailable** and are skipped while the destination is missing. Other rules can still be edited and saved. Reassigning the destination restores the rule’s saved enabled state.
 - Address-bar entries, bookmarks, and matching top-level navigations can route across profiles.
+- On macOS, links from other apps follow the same rules when Profile Traffic Control is the
+  selected default browser. Unmatched links open normally in Chrome.
+- Local files handed to Profile Traffic Control by macOS open normally in Chrome and do not
+  participate in profile routing rules.
 - A URL already targeting the current Chrome profile opens normally.
 - Current-tab cross-profile routing closes the source first and then opens the destination. If it was the profile's last tab, a replacement New Tab preserves the window.
 - Modifier and `_blank` clicks keep their originating tab.
@@ -120,7 +126,7 @@ bun run test:rust        # run Rust workspace tests
 
 ## Limitations
 
-- Links from Mail, Slack, Notion, and other non-browser apps are not intercepted in v0.2.
+- External-app routing currently requires macOS and Profile Traffic Control as the default browser.
 - Each participating source profile must have the extension installed and be automatically identifiable.
 - Cross-profile openings may focus the destination even when the gesture requested a background tab.
 - Address-bar routing may briefly display the extension handoff page.

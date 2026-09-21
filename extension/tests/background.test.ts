@@ -18,6 +18,7 @@ const snapshot: RuleSnapshot = {
   schemaVersion: 1,
   revision: 1,
   enabled: true,
+  profileRouting: {},
   rules: [{
     id: "work",
     name: "Work",
@@ -48,6 +49,15 @@ const sendNativeMessage = mock(async (_host: string, request: NativeRequest) => 
     case "getRuleSnapshot": return { ok: true, snapshot: nativeSnapshot };
     case "identifyProfile": return { ok: true, profileDirectory: identifiedDirectory };
     case "routeUrl": return nativeRoute;
+    case "setProfileRouting": {
+      if (!profiles.some((profile) => profile.directory === request.profileDirectory)) throw new Error("The Chrome profile is unavailable.");
+      const directory = request.profileDirectory!;
+      if (!request.onlyIfUnset || !Object.hasOwn(nativeSnapshot.profileRouting ?? {}, directory)) {
+        nativeSnapshot = { ...nativeSnapshot, revision: nativeSnapshot.revision + 1,
+          profileRouting: { ...nativeSnapshot.profileRouting, [directory]: request.enabled! } };
+      }
+      return { ok: true, snapshot: nativeSnapshot };
+    }
     case "saveConfig": {
       nativeSnapshot = { ...request.config!, revision: nativeSnapshot.revision + 1 };
       return { ok: true, snapshot: nativeSnapshot };
@@ -102,6 +112,7 @@ beforeAll(async () => {
       onChanged: unusedEvent(),
     },
     declarativeNetRequest: {
+      updateSessionRules: async () => {},
       getDynamicRules: async () => dynamicRules,
       isRegexSupported: async () => ({ isSupported: true }),
       updateDynamicRules: async (options: {
@@ -120,6 +131,7 @@ beforeAll(async () => {
       onRemoved: { addListener: (listener: (tabId: number) => void) => { listeners.removed = listener; } },
       query: async () => [{ id: 42, windowId: 1 }, { id: 43, windowId: 1 }],
       remove: removeTab,
+      update: async () => ({}),
       create: async () => ({ id: 44, windowId: 1 }),
     },
     webNavigation: { onCommitted: unusedEvent(), onErrorOccurred: unusedEvent() },
@@ -130,7 +142,7 @@ beforeAll(async () => {
 afterAll(() => { globalThis.chrome = originalChrome; });
 
 beforeEach(() => {
-  localState = { profileBinding: "Default" };
+  localState = { profileBinding: "Default", profiles };
   sessionState = {};
   timingWriteGate = Promise.resolve();
   nativeRoute = Promise.resolve({ ok: true, routed: true });
@@ -265,7 +277,7 @@ async function message(request: RuntimeMessage): Promise<ExtensionStatus> {
 }
 
 describe("toolbar and automatic profile detection", () => {
-  test("toolbar click opens the rules page directly, including when the helper is offline", () => {
+  test("toolbar opens Rules directly without a popup, even offline", () => {
     nativeAvailable = false;
     expect("default_popup" in manifest.action).toBe(false);
     listeners.action!();
@@ -343,4 +355,109 @@ describe("toolbar and automatic profile detection", () => {
     expect(dynamicRules).toEqual([]);
     expect(sendNativeMessage.mock.calls.filter(([, request]) => request.operation === "saveConfig")).toHaveLength(1);
   });
+});
+
+
+describe("profile routing control", () => {
+  test("pausing survives refresh without changing shared rules and resumes redirects", async () => {
+    identifiedDirectory = "Default";
+    await message({ type: "REFRESH" });
+    expect(dynamicRules).toHaveLength(1);
+    const paused = await message({ type: "SET_PROFILE_ROUTING", enabled: false });
+    expect(paused.profileRoutingEnabled).toBe(false);
+    expect(dynamicRules).toEqual([]);
+    expect(nativeSnapshot.enabled).toBe(true);
+    expect(sendNativeMessage.mock.calls.some(([, request]) => request.operation === "saveConfig")).toBe(false);
+    const refreshed = await message({ type: "REFRESH" });
+    expect(refreshed.profileRoutingEnabled).toBe(false);
+    expect(dynamicRules).toEqual([]);
+    const resumed = await message({ type: "SET_PROFILE_ROUTING", enabled: true });
+    expect(resumed.profileRoutingEnabled).toBe(true);
+    expect(dynamicRules).toHaveLength(1);
+  });
+
+  test("paused profiles reject stale click and navigation requests", async () => {
+    localState.profileRoutingEnabled = false;
+    expect((await route("new-background-tab")).routed).toBe(false);
+    const result = await new Promise<RouteResponse>((resolve) => {
+      listeners.message!({ type: "ROUTE_NAVIGATION", url: "https://example.com/" },
+        { tab: { id: 42, windowId: 1 } as chrome.tabs.Tab },
+        (response) => resolve(response as RouteResponse));
+    });
+    expect(result.routed).toBe(false);
+    expect(removeTab).not.toHaveBeenCalled();
+    expect(sendNativeMessage).not.toHaveBeenCalled();
+  });
+
+  test("a new profile defaults on and local enable cannot override the global pause", async () => {
+    nativeSnapshot.enabled = false;
+    const status = await message({ type: "REFRESH" });
+    expect(status.profileRoutingEnabled).toBe(true);
+    await message({ type: "SET_PROFILE_ROUTING", enabled: false });
+    await message({ type: "SET_PROFILE_ROUTING", enabled: true });
+    expect(dynamicRules).toEqual([]);
+    expect(nativeSnapshot.enabled).toBe(false);
+  });
+
+  test("offline shared changes fail without changing the cached preference", async () => {
+    nativeAvailable = false;
+    localState.profileRoutingEnabled = true;
+    const status = await message({ type: "SET_PROFILE_ROUTING", enabled: false }) as unknown as { ok: boolean };
+    expect(status.ok).toBe(false);
+    expect(localState.profileRoutingEnabled).toBe(true);
+  });
+
+  test("another profile can be paused without pausing this profile", async () => {
+    identifiedDirectory = "Default";
+    await message({ type: "REFRESH" });
+    const result = await message({ type: "SET_PROFILE_ROUTING", profileDirectory: "Profile 1", enabled: false });
+    expect(result.snapshot?.profileRouting).toEqual({ "Profile 1": false });
+    expect(result.profileRoutingEnabled).toBe(true);
+    expect(dynamicRules).toHaveLength(1);
+    identifiedDirectory = "Profile 1";
+    const remote = await message({ type: "REFRESH" });
+    expect(remote.profileRoutingEnabled).toBe(false);
+    expect(dynamicRules).toHaveLength(0);
+  });
+
+  test("legacy local pauses migrate once and never overwrite a shared preference", async () => {
+    identifiedDirectory = "Default";
+    localState.profileRoutingEnabled = false;
+    const migrated = await message({ type: "REFRESH" });
+    expect(migrated.snapshot?.profileRouting?.Default).toBe(false);
+    nativeSnapshot.profileRouting!.Default = true;
+    const remoteResume = await message({ type: "REFRESH" });
+    expect(remoteResume.profileRoutingEnabled).toBe(true);
+    expect(dynamicRules).toHaveLength(1);
+  });
+
+  test("unknown profiles are rejected without changing stored preferences", async () => {
+    const result = await message({ type: "SET_PROFILE_ROUTING", profileDirectory: "missing", enabled: false }) as unknown as { ok: boolean };
+    expect(result.ok).toBe(false);
+    expect(nativeSnapshot.profileRouting).toEqual({});
+  });
+});
+
+
+test("unrelated edits save when an old destination is missing, without installing its redirect", async () => {
+  const missing = { ...snapshot.rules[0], id: "missing", pattern: "missing.example", targetProfileDirectory: "Deleted" };
+  nativeSnapshot.rules.push(missing);
+  identifiedDirectory = "Default";
+  const status = await message({ type: "SAVE_CONFIG", config: {
+    ...nativeSnapshot, defaultAction: "chrome-normal", rules: [missing, { ...snapshot.rules[0], pattern: "updated.example" }],
+  } });
+  expect(status.snapshot?.rules).toHaveLength(2);
+  expect(status.snapshot?.rules[0].targetProfileDirectory).toBe("Deleted");
+  expect(dynamicRules).toHaveLength(1);
+  expect(dynamicRules[0].condition.regexFilter).toContain("updated");
+});
+
+
+test("a click to a known missing destination keeps the source tab open and does not dispatch", async () => {
+  localState.profiles = [profiles[0]];
+  const result = await route("current-tab");
+  expect(result.routed).toBe(false);
+  expect(result.fallbackOpened).toBe(true);
+  expect(removeTab).not.toHaveBeenCalled();
+  expect(sendNativeMessage).not.toHaveBeenCalled();
 });

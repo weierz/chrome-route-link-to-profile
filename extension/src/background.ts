@@ -31,6 +31,7 @@ const NAVIGATION_BYPASS_RULE_BASE = 1_000_000;
 const NAVIGATION_BYPASS_PRIORITY = 1_000_000;
 const SESSION_ROUTE_TTL_MS = 60_000;
 const STORAGE_KEYS = {
+  profileRoutingEnabled: "profileRoutingEnabled",
   profileBinding: "profileBinding",
   profiles: "profiles",
   ruleSnapshot: "ruleSnapshot",
@@ -160,11 +161,15 @@ async function clearNavigationRedirectRules(): Promise<void> {
 async function syncNavigationRedirectRules(
   snapshot: RuleSnapshot,
   profileBinding: string | null,
+  profiles: ChromeProfile[],
 ): Promise<void> {
+  const { profileRoutingEnabled } = await chrome.storage.local.get(STORAGE_KEYS.profileRoutingEnabled);
   const candidates = buildNavigationRoutingRules(
-    snapshot,
+    (profileBinding ? snapshot.profileRouting?.[profileBinding] ?? profileRoutingEnabled : false) === false
+      ? { ...snapshot, enabled: false } : snapshot,
     profileBinding,
     chrome.runtime.getURL("route.html"),
+    profiles,
   );
   const supportedRules = [];
   for (const rule of candidates) {
@@ -183,9 +188,9 @@ async function syncNavigationRedirectRules(
   });
 }
 
-async function applyNavigationRules(snapshot: RuleSnapshot, profileBinding: string | null): Promise<string | null> {
+async function applyNavigationRules(snapshot: RuleSnapshot, profileBinding: string | null, profiles: ChromeProfile[]): Promise<string | null> {
   try {
-    await syncNavigationRedirectRules(snapshot, profileBinding);
+    await syncNavigationRedirectRules(snapshot, profileBinding, profiles);
     return null;
   } catch (error) {
     try {
@@ -455,7 +460,35 @@ async function identifyCurrentProfile(profiles: ChromeProfile[]): Promise<string
   }
 }
 
-async function refreshNativeData(): Promise<ExtensionStatus> {
+// Serialize settings updates so an in-flight refresh cannot undo a profile pause.
+let settingsUpdate: Promise<unknown> = Promise.resolve();
+async function serializeSettings<T>(update: () => Promise<T>): Promise<T> {
+  const previous = settingsUpdate;
+  const next = (async () => {
+    try { await previous; } catch { /* A failed update must not block later changes. */ }
+    return update();
+  })();
+  settingsUpdate = next;
+  return next;
+}
+
+function refreshNativeData(): Promise<ExtensionStatus> {
+  return serializeSettings(refreshNativeDataImpl);
+}
+
+async function setProfileRouting(enabled: boolean, profileDirectory?: string): Promise<ExtensionStatus> {
+  if (typeof enabled !== "boolean") throw new Error("Choose whether routing is on or off.");
+  const status = await getStatus();
+  const directory = profileDirectory ?? status.profileBinding;
+  if (!directory) throw new Error("Choose an available Chrome profile.");
+  const response = await sendNative({ operation: "setProfileRouting", profileDirectory: directory, enabled });
+  if (!isRuleSnapshot(response.snapshot) || response.snapshot.profileRouting?.[directory] !== enabled) {
+    throw new Error("The profile preference could not be confirmed. Update the Profile Traffic Control app and try again.");
+  }
+  return refreshNativeDataImpl();
+}
+
+async function refreshNativeDataImpl(): Promise<ExtensionStatus> {
   try {
     const [health, profilesResponse, snapshotResponse] = await Promise.all([
       sendNative({ operation: "health" }),
@@ -465,13 +498,25 @@ async function refreshNativeData(): Promise<ExtensionStatus> {
     const profiles = Array.isArray(profilesResponse.profiles)
       ? profilesResponse.profiles.filter(isChromeProfile)
       : [];
-    const snapshot = isRuleSnapshot(snapshotResponse.snapshot) ? snapshotResponse.snapshot : null;
+    let snapshot = isRuleSnapshot(snapshotResponse.snapshot) ? snapshotResponse.snapshot : null;
     if (!snapshot) throw new Error("The native helper did not provide a valid rule snapshot.");
     // The current Chrome identity is authoritative, including after sign-in changes.
     // Never reuse an old manual selection when Chrome cannot identify this profile.
     const identifiedDirectory = await identifyCurrentProfile(profiles);
     const profileBinding = resolveProfileBinding(profiles, identifiedDirectory);
-    const navigationRoutingError = await applyNavigationRules(snapshot, profileBinding);
+    const legacy = await chrome.storage.local.get(STORAGE_KEYS.profileRoutingEnabled);
+    if (profileBinding && legacy.profileRoutingEnabled === false && snapshot.profileRouting &&
+        !Object.hasOwn(snapshot.profileRouting, profileBinding)) {
+      const migrated = await sendNative({ operation: "setProfileRouting", profileDirectory: profileBinding, enabled: false, onlyIfUnset: true });
+      if (!isRuleSnapshot(migrated.snapshot)) throw new Error("Could not preserve the profile routing preference.");
+      snapshot = migrated.snapshot;
+    }
+    await chrome.storage.local.set({
+      [STORAGE_KEYS.profileRoutingEnabled]: profileBinding
+        ? snapshot.profileRouting?.[profileBinding] ?? (legacy.profileRoutingEnabled !== false)
+        : true,
+    });
+    const navigationRoutingError = await applyNavigationRules(snapshot, profileBinding, profiles);
     const lastSyncAt = Date.now();
     await chrome.storage.local.set({
       [STORAGE_KEYS.connected]: health.ok,
@@ -508,8 +553,12 @@ async function getStatus(): Promise<ExtensionStatus> {
     STORAGE_KEYS.profileBinding,
     STORAGE_KEYS.profiles,
     STORAGE_KEYS.ruleSnapshot,
+    STORAGE_KEYS.profileRoutingEnabled,
   ]);
   return {
+    profileRoutingEnabled: isRuleSnapshot(state.ruleSnapshot) && typeof state.profileBinding === "string"
+      ? state.ruleSnapshot.profileRouting?.[state.profileBinding] ?? (state.profileRoutingEnabled !== false)
+      : state.profileRoutingEnabled !== false,
     connected: state.connected === true,
     lastError: typeof state.lastError === "string" ? state.lastError : null,
     lastSyncAt: typeof state.lastSyncAt === "number" ? state.lastSyncAt : null,
@@ -526,17 +575,12 @@ async function saveConfig(config: RouterConfig): Promise<ExtensionStatus> {
   const profiles = Array.isArray(profileResponse.profiles)
     ? profileResponse.profiles.filter(isChromeProfile)
     : [];
-  const knownDirectories = new Set(profiles.map((profile) => profile.directory));
-  if (config.rules.some((rule) => !knownDirectories.has(rule.targetProfileDirectory))) {
-    throw new Error("Every rule must target an existing Chrome profile.");
-  }
-
   const response = await sendNative({ operation: "saveConfig", config });
   const snapshot = isRuleSnapshot(response.snapshot) ? response.snapshot : null;
   if (!snapshot) throw new Error("The native helper did not return the saved rules.");
   const identifiedDirectory = await identifyCurrentProfile(profiles);
   const profileBinding = resolveProfileBinding(profiles, identifiedDirectory);
-  const navigationRoutingError = await applyNavigationRules(snapshot, profileBinding);
+  const navigationRoutingError = await applyNavigationRules(snapshot, profileBinding, profiles);
   await chrome.storage.local.set({
     [STORAGE_KEYS.connected]: true,
     [STORAGE_KEYS.profileBinding]: profileBinding,
@@ -577,10 +621,13 @@ async function routeURL(
   const state = await chrome.storage.local.get([
     STORAGE_KEYS.profileBinding,
     STORAGE_KEYS.ruleSnapshot,
+    STORAGE_KEYS.profileRoutingEnabled,
+    STORAGE_KEYS.profiles,
   ]);
   const binding = typeof state.profileBinding === "string" ? state.profileBinding : null;
   const snapshot: RuleSnapshot | null = isRuleSnapshot(state.ruleSnapshot) ? state.ruleSnapshot : null;
-  const rule = findMatchingRule(message.url, snapshot);
+  const enabled = binding ? snapshot?.profileRouting?.[binding] ?? state.profileRoutingEnabled : false;
+  const rule = enabled === false ? null : findMatchingRule(message.url, snapshot, Array.isArray(state.profiles) ? state.profiles.filter(isChromeProfile) : []);
 
   if (!binding || !rule || rule.targetProfileDirectory !== message.targetProfileDirectory) {
     await openFallback(sender.tab.id, sender.tab.windowId, message.url, message.disposition);
@@ -650,10 +697,13 @@ async function routeNavigation(
   const state = await chrome.storage.local.get([
     STORAGE_KEYS.profileBinding,
     STORAGE_KEYS.ruleSnapshot,
+    STORAGE_KEYS.profileRoutingEnabled,
+    STORAGE_KEYS.profiles,
   ]);
   const binding = typeof state.profileBinding === "string" ? state.profileBinding : null;
   const snapshot: RuleSnapshot | null = isRuleSnapshot(state.ruleSnapshot) ? state.ruleSnapshot : null;
-  const rule = findMatchingRule(message.url, snapshot);
+  const enabled = binding ? snapshot?.profileRouting?.[binding] ?? state.profileRoutingEnabled : false;
+  const rule = enabled === false ? null : findMatchingRule(message.url, snapshot, Array.isArray(state.profiles) ? state.profiles.filter(isChromeProfile) : []);
 
   if (!binding || !rule || rule.targetProfileDirectory === binding) {
     await openNavigationInCurrentProfile(tabId, message.url);
@@ -696,7 +746,9 @@ async function handleMessage(message: RuntimeMessage, sender: chrome.runtime.Mes
     case "REFRESH":
       return refreshNativeData();
     case "SAVE_CONFIG":
-      return saveConfig(message.config);
+      return serializeSettings(() => saveConfig(message.config));
+    case "SET_PROFILE_ROUTING":
+      return serializeSettings(() => setProfileRouting(message.enabled, message.profileDirectory));
     case "ROUTE_NAVIGATION":
       return routeNavigation(message, sender);
     case "ROUTE_URL":

@@ -43,3 +43,12 @@ describe("route matcher", () => {
     expect(findMatchingRule("https://docs.google.com/document/1", { ...snapshot, enabled: false })).toBeNull();
   });
 });
+
+
+test("missing destinations are skipped without masking a later available match", () => {
+  const missing = { id: "missing", name: "", enabled: true, matchType: "contains" as const, pattern: "example.com", targetProfileDirectory: "Deleted" };
+  const valid = { ...missing, id: "valid", pattern: "example", targetProfileDirectory: "Default" };
+  const config = { schemaVersion: 1, revision: 1, enabled: true, rules: [missing, valid] };
+  expect(findMatchingRule("https://example.com/", config, [{ directory: "Default", displayName: "Personal" }])?.id).toBe("valid");
+  expect(findMatchingRule("https://example.com/", { ...config, rules: [missing] }, [])).toBeNull();
+});

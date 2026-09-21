@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use uuid::Uuid;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -32,6 +33,8 @@ pub struct RouterConfig {
     pub revision: i64,
     pub enabled: bool,
     pub rules: Vec<RouteRule>,
+    #[serde(default)]
+    pub profile_routing: BTreeMap<String, bool>,
     pub default_action: DefaultAction,
 }
 
@@ -42,6 +45,7 @@ impl Default for RouterConfig {
             revision: 0,
             enabled: true,
             rules: Vec::new(),
+            profile_routing: BTreeMap::new(),
             default_action: DefaultAction::ChromeNormal,
         }
     }
@@ -54,6 +58,8 @@ pub struct RuleSnapshot {
     pub revision: i64,
     pub enabled: bool,
     pub rules: Vec<RouteRule>,
+    #[serde(default)]
+    pub profile_routing: BTreeMap<String, bool>,
 }
 
 impl From<&RouterConfig> for RuleSnapshot {
@@ -63,6 +69,7 @@ impl From<&RouterConfig> for RuleSnapshot {
             revision: config.revision,
             enabled: config.enabled,
             rules: config.rules.clone(),
+            profile_routing: config.profile_routing.clone(),
         }
     }
 }
@@ -78,6 +85,9 @@ pub struct ChromeProfile {
 #[serde(rename_all = "camelCase")]
 pub struct NativeRequest {
     pub operation: String,
+    pub profile_directory: Option<String>,
+    pub enabled: Option<bool>,
+    pub only_if_unset: Option<bool>,
     pub url: Option<String>,
     pub source_profile_directory: Option<String>,
     pub target_profile_directory: Option<String>,

@@ -18,7 +18,10 @@ fn main() {
 
 fn native_error_message(error: &anyhow::Error) -> String {
     // Preserve useful OS details without exposing arbitrary parser/error payloads.
-    let io_error = error.chain().skip(1).find_map(|cause| cause.downcast_ref::<std::io::Error>());
+    let io_error = error
+        .chain()
+        .skip(1)
+        .find_map(|cause| cause.downcast_ref::<std::io::Error>());
     match io_error {
         Some(cause) => format!("{error} ({cause})"),
         None => error.to_string(),
@@ -54,6 +57,26 @@ fn handle(request: NativeRequest) -> Result<NativeResponse> {
                 ..NativeResponse::success()
             })
         }
+        "setProfileRouting" => {
+            let directory = request
+                .profile_directory
+                .ok_or_else(|| anyhow!("A profile is required."))?;
+            let enabled = request
+                .enabled
+                .ok_or_else(|| anyhow!("A routing preference is required."))?;
+            if !discovery.contains(&directory) {
+                bail!("The Chrome profile is unavailable.");
+            }
+            let saved = store.set_profile_routing(
+                &directory,
+                enabled,
+                request.only_if_unset.unwrap_or(false),
+            )?;
+            Ok(NativeResponse {
+                snapshot: Some(RuleSnapshot::from(&saved)),
+                ..NativeResponse::success()
+            })
+        }
         "saveConfig" => {
             let config = request
                 .config
@@ -63,14 +86,7 @@ fn handle(request: NativeRequest) -> Result<NativeResponse> {
                 .into_iter()
                 .map(|profile| profile.directory)
                 .collect();
-            if config
-                .rules
-                .iter()
-                .any(|rule| !known.contains(&rule.target_profile_directory))
-            {
-                bail!("Every rule must target an existing Chrome profile.");
-            }
-            let saved = store.save(config)?;
+            let saved = store.save_for_profiles(config, &known)?;
             Ok(NativeResponse {
                 snapshot: Some(RuleSnapshot::from(&saved)),
                 ..NativeResponse::success()
@@ -129,7 +145,11 @@ mod tests {
 
     #[test]
     fn native_error_does_not_expand_non_io_payloads() {
-        let error = anyhow!("private parser content").context("Chrome profile metadata is malformed.");
-        assert_eq!(native_error_message(&error), "Chrome profile metadata is malformed.");
+        let error =
+            anyhow!("private parser content").context("Chrome profile metadata is malformed.");
+        assert_eq!(
+            native_error_message(&error),
+            "Chrome profile metadata is malformed."
+        );
     }
 }

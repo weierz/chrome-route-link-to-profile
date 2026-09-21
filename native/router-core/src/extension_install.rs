@@ -80,8 +80,7 @@ fn deploy_extension(source: &Path, destination: &Path) -> Result<PathBuf> {
             .with_context(|| format!("Could not update the Chrome extension file: {relative}."))?;
     }
     for stale in ["popup.html", "popup.css", "popup.js"] {
-        let target = destination.join(stale);
-        match fs::remove_file(target) {
+        match fs::remove_file(destination.join(stale)) {
             Ok(()) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => {
@@ -156,7 +155,9 @@ mod tests {
             fs::read_to_string(destination.join("local-note.txt")).unwrap(),
             "keep"
         );
-        assert!(!destination.join("popup.html").exists());
+        for file in ["popup.html", "popup.css", "popup.js"] {
+            assert!(!destination.join(file).exists());
+        }
         assert!(destination.join("manifest.json").is_file());
     }
 
