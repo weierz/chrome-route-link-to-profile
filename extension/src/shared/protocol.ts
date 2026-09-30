@@ -6,6 +6,10 @@ export function isChromeProfile(value: unknown): value is ChromeProfile {
   return typeof candidate.directory === "string" && typeof candidate.displayName === "string";
 }
 
+export function parseProfiles(value: unknown): ChromeProfile[] {
+  return Array.isArray(value) ? value.filter(isChromeProfile) : [];
+}
+
 export function isRuleSnapshot(value: unknown): value is RuleSnapshot {
   if (!value || typeof value !== "object") return false;
   const candidate = value as Record<string, unknown>;

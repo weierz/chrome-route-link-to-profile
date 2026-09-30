@@ -60,19 +60,8 @@ impl ConfigStore {
         Ok(lock)
     }
 
-    pub fn save(&self, proposed: RouterConfig) -> Result<RouterConfig> {
-        self.save_with_profiles(proposed, None)
-    }
-
-    pub fn save_for_profiles(
-        &self,
-        proposed: RouterConfig,
-        known: &HashSet<String>,
-    ) -> Result<RouterConfig> {
-        self.save_with_profiles(proposed, Some(known))
-    }
-
-    fn save_with_profiles(
+    // With `known` profiles, a rule may only keep a missing destination it already had.
+    pub fn save(
         &self,
         mut proposed: RouterConfig,
         known: Option<&HashSet<String>>,
@@ -81,11 +70,14 @@ impl ConfigStore {
         let current = self.read_or_default()?;
         if let Some(known) = known {
             for rule in &proposed.rules {
+                if known.contains(&rule.target_profile_directory) {
+                    continue;
+                }
                 let retained = current.rules.iter().any(|old| {
                     old.id == rule.id
                         && old.target_profile_directory == rule.target_profile_directory
                 });
-                if !known.contains(&rule.target_profile_directory) && !retained {
+                if !retained {
                     bail!("New destinations must be existing Chrome profiles.");
                 }
             }
@@ -165,7 +157,9 @@ fn remove_duplicate_rules(config: &mut RouterConfig) -> bool {
             *winner = index;
         }
     }
-    let original_len = config.rules.len();
+    if winners.len() == config.rules.len() {
+        return false;
+    }
     let mut index = 0;
     // Retain winners in their original positions, so overlapping rules keep
     // their existing priority even when a disabled duplicate came first.
@@ -174,7 +168,7 @@ fn remove_duplicate_rules(config: &mut RouterConfig) -> bool {
         index += 1;
         keep
     });
-    config.rules.len() != original_len
+    true
 }
 
 fn validate(config: &RouterConfig) -> Result<()> {
@@ -248,29 +242,32 @@ mod tests {
         let missing = rule("missing.example", MatchType::Contains, true, "Deleted");
         let valid = rule("valid.example", MatchType::Contains, true, "Default");
         let initial = store
-            .save(RouterConfig {
-                rules: vec![missing.clone(), valid],
-                ..RouterConfig::default()
-            })
+            .save(
+                RouterConfig {
+                    rules: vec![missing.clone(), valid],
+                    ..RouterConfig::default()
+                },
+                None,
+            )
             .unwrap();
         let known = HashSet::from(["Default".to_string()]);
         let mut draft = initial.clone();
         draft.rules[1].pattern = "updated.example".into();
-        let saved = store.save_for_profiles(draft, &known).unwrap();
+        let saved = store.save(draft, Some(&known)).unwrap();
         assert_eq!(saved.rules[0], missing);
         assert_eq!(store.load().unwrap().rules[1].pattern, "updated.example");
         let mut invalid = saved.clone();
         invalid
             .rules
             .push(rule("new.example", MatchType::Contains, false, "Deleted"));
-        assert!(store.save_for_profiles(invalid, &known).is_err());
+        assert!(store.save(invalid, Some(&known)).is_err());
         let mut invalid = saved.clone();
         invalid.rules[1].target_profile_directory = "Deleted".into();
-        assert!(store.save_for_profiles(invalid, &known).is_err());
+        assert!(store.save(invalid, Some(&known)).is_err());
         assert_eq!(store.load().unwrap(), saved);
         let mut reassigned = saved;
         reassigned.rules[0].target_profile_directory = "Default".into();
-        let saved = store.save_for_profiles(reassigned, &known).unwrap();
+        let saved = store.save(reassigned, Some(&known)).unwrap();
         assert_eq!(saved.rules[0].target_profile_directory, "Default");
         assert!(saved.rules[0].enabled);
     }
@@ -281,13 +278,16 @@ mod tests {
         let store = ConfigStore::new(directory.path().join("config.json"));
         let first = rule("example.com", MatchType::Contains, true, "Profile 1");
         let saved = store
-            .save(RouterConfig {
-                rules: vec![
-                    first.clone(),
-                    rule(" EXAMPLE.com ", MatchType::Contains, true, "Default"),
-                ],
-                ..RouterConfig::default()
-            })
+            .save(
+                RouterConfig {
+                    rules: vec![
+                        first.clone(),
+                        rule(" EXAMPLE.com ", MatchType::Contains, true, "Default"),
+                    ],
+                    ..RouterConfig::default()
+                },
+                None,
+            )
             .unwrap();
         assert_eq!(saved.rules, vec![first]);
         assert_eq!(store.load().unwrap(), saved);
@@ -344,18 +344,21 @@ mod tests {
         let contains = rule("https://example.com/", MatchType::Contains, true, "Default");
         let disabled = rule("disabled.com", MatchType::Contains, false, "Default");
         let saved = store
-            .save(RouterConfig {
-                rules: vec![
-                    exact.clone(),
-                    rule("https://example.com/", MatchType::Equals, true, "Profile 1"),
-                    path.clone(),
-                    lower_path.clone(),
-                    contains.clone(),
-                    disabled.clone(),
-                    rule("DISABLED.com", MatchType::Contains, false, "Profile 1"),
-                ],
-                ..RouterConfig::default()
-            })
+            .save(
+                RouterConfig {
+                    rules: vec![
+                        exact.clone(),
+                        rule("https://example.com/", MatchType::Equals, true, "Profile 1"),
+                        path.clone(),
+                        lower_path.clone(),
+                        contains.clone(),
+                        disabled.clone(),
+                        rule("DISABLED.com", MatchType::Contains, false, "Profile 1"),
+                    ],
+                    ..RouterConfig::default()
+                },
+                None,
+            )
             .unwrap();
         assert_eq!(
             saved.rules,
@@ -380,7 +383,7 @@ mod tests {
         let mut draft = store.load().unwrap();
         store.set_profile_routing("Default", false, false).unwrap();
         draft.enabled = false;
-        let saved = store.save(draft).unwrap();
+        let saved = store.save(draft, None).unwrap();
         assert!(!saved.enabled);
         assert_eq!(saved.profile_routing.get("Default"), Some(&false));
         store.set_profile_routing("Default", true, false).unwrap();
@@ -428,7 +431,7 @@ mod tests {
             default_action: DefaultAction::ChromeNormal,
             ..initial.clone()
         };
-        let saved = store.save(proposed).unwrap();
+        let saved = store.save(proposed, None).unwrap();
         assert!(saved.revision > initial.revision);
         assert_eq!(store.load().unwrap(), saved);
     }

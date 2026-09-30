@@ -1,5 +1,6 @@
 use crate::{
     find_matching_rule, AppPaths, ChromeLauncher, ConfigStore, ProfileDiscovery, RouteOutcome,
+    RouterConfig,
 };
 use anyhow::Result;
 use url::Url;
@@ -34,12 +35,7 @@ impl RouteEngine {
                 reason: "profilePaused".into(),
             });
         }
-        let profiles = self.profile_discovery.profiles()?;
-        config.rules.retain(|rule| {
-            profiles
-                .iter()
-                .any(|profile| profile.directory == rule.target_profile_directory)
-        });
+        self.retain_available_targets(&mut config)?;
         let Some(rule) = find_matching_rule(url, &config) else {
             return Ok(RouteOutcome {
                 opened: false,
@@ -61,16 +57,6 @@ impl RouteEngine {
                 reason: "sameProfile".into(),
             });
         }
-        if !self
-            .profile_discovery
-            .contains(&rule.target_profile_directory)
-        {
-            return Ok(RouteOutcome {
-                opened: false,
-                target_profile_directory: None,
-                reason: "profileMissing".into(),
-            });
-        }
         self.chrome_launcher
             .launch(url, &rule.target_profile_directory)?;
         Ok(RouteOutcome {
@@ -82,18 +68,8 @@ impl RouteEngine {
 
     pub fn route_external(&self, url: &Url) -> Result<RouteOutcome> {
         let target = self.config_store.load().ok().and_then(|mut config| {
-            let profiles = self.profile_discovery.profiles().ok()?;
-            config.rules.retain(|rule| {
-                profiles
-                    .iter()
-                    .any(|profile| profile.directory == rule.target_profile_directory)
-            });
-            find_matching_rule(url, &config)
-                .filter(|rule| {
-                    self.profile_discovery
-                        .contains(&rule.target_profile_directory)
-                })
-                .map(|rule| rule.target_profile_directory.clone())
+            self.retain_available_targets(&mut config).ok()?;
+            find_matching_rule(url, &config).map(|rule| rule.target_profile_directory.clone())
         });
 
         if let Some(target_profile_directory) = target {
@@ -116,6 +92,17 @@ impl RouteEngine {
             target_profile_directory: None,
             reason: "chromeNormal".into(),
         })
+    }
+
+    // A rule whose destination profile is unavailable must not mask a later rule.
+    fn retain_available_targets(&self, config: &mut RouterConfig) -> Result<()> {
+        let profiles = self.profile_discovery.profiles()?;
+        config.rules.retain(|rule| {
+            profiles
+                .iter()
+                .any(|profile| profile.directory == rule.target_profile_directory)
+        });
+        Ok(())
     }
 }
 
@@ -156,10 +143,13 @@ mod tests {
         };
         let store = ConfigStore::new(paths.config_path.clone());
         store
-            .save(crate::RouterConfig {
-                rules: vec![missing.clone(), valid],
-                ..crate::RouterConfig::default()
-            })
+            .save(
+                RouterConfig {
+                    rules: vec![missing.clone(), valid],
+                    ..RouterConfig::default()
+                },
+                None,
+            )
             .unwrap();
         let engine = RouteEngine::new(paths);
         let url = Url::parse("https://example.com/").unwrap();
@@ -170,10 +160,13 @@ mod tests {
         assert!(!outcome.opened);
         assert_eq!(store.load().unwrap().rules.len(), 2);
         store
-            .save(crate::RouterConfig {
-                rules: vec![missing],
-                ..crate::RouterConfig::default()
-            })
+            .save(
+                RouterConfig {
+                    rules: vec![missing],
+                    ..RouterConfig::default()
+                },
+                None,
+            )
             .unwrap();
         assert_eq!(
             engine

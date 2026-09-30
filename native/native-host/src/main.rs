@@ -86,7 +86,7 @@ fn handle(request: NativeRequest) -> Result<NativeResponse> {
                 .into_iter()
                 .map(|profile| profile.directory)
                 .collect();
-            let saved = store.save_for_profiles(config, &known)?;
+            let saved = store.save(config, Some(&known))?;
             Ok(NativeResponse {
                 snapshot: Some(RuleSnapshot::from(&saved)),
                 ..NativeResponse::success()

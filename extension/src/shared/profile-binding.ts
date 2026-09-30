@@ -1,4 +1,14 @@
-import type { ChromeProfile } from "./types";
+import type { ChromeProfile, RuleSnapshot } from "./types";
+
+// The shared per-profile preference wins over the legacy local flag, and an
+// unidentified profile never routes.
+export function isProfileRoutingEnabled(
+  snapshot: RuleSnapshot | null,
+  profileBinding: string | null,
+  legacyEnabled: unknown,
+): boolean {
+  return !!profileBinding && (snapshot?.profileRouting?.[profileBinding] ?? legacyEnabled) !== false;
+}
 
 export function resolveProfileBinding(
   profiles: ChromeProfile[],

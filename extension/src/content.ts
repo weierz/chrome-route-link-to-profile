@@ -1,6 +1,7 @@
 import { dispositionForClick, isSameDocumentFragment, shouldPreserveNativeClick } from "./shared/link-routing";
 import { findMatchingRule, isSupportedWebURL } from "./shared/matcher";
-import { isChromeProfile, isRuleSnapshot } from "./shared/protocol";
+import { isProfileRoutingEnabled } from "./shared/profile-binding";
+import { isRuleSnapshot, parseProfiles } from "./shared/protocol";
 import type { ChromeProfile, RouteResponse, RuleSnapshot } from "./shared/types";
 
 let cachedSnapshot: RuleSnapshot | null = null;
@@ -11,7 +12,7 @@ let profiles: ChromeProfile[] = [];
 async function refreshCache(): Promise<void> {
   try {
     const state = await chrome.storage.local.get(["ruleSnapshot", "profileBinding", "profileRoutingEnabled", "profiles"]);
-    profiles = Array.isArray(state.profiles) ? state.profiles.filter(isChromeProfile) : [];
+    profiles = parseProfiles(state.profiles);
     profileRoutingEnabled = state.profileRoutingEnabled !== false;
     cachedSnapshot = isRuleSnapshot(state.ruleSnapshot) ? state.ruleSnapshot : null;
     profileBinding = typeof state.profileBinding === "string" ? state.profileBinding : null;
@@ -59,8 +60,7 @@ async function requestRoute(
 }
 
 function handleMouseEvent(event: MouseEvent): void {
-  const enabled = profileBinding ? cachedSnapshot?.profileRouting?.[profileBinding] ?? profileRoutingEnabled : false;
-  if (!enabled || !event.isTrusted || event.defaultPrevented) return;
+  if (!isProfileRoutingEnabled(cachedSnapshot, profileBinding, profileRoutingEnabled) || !event.isTrusted || event.defaultPrevented) return;
   const anchor = anchorFromEvent(event);
   if (!anchor || anchor.hasAttribute("download")) return;
 
@@ -92,9 +92,7 @@ function handleMouseEvent(event: MouseEvent): void {
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName !== "local") return;
-  if (changes.profiles) {
-    profiles = Array.isArray(changes.profiles.newValue) ? changes.profiles.newValue.filter(isChromeProfile) : [];
-  }
+  if (changes.profiles) profiles = parseProfiles(changes.profiles.newValue);
   if (changes.profileRoutingEnabled) {
     profileRoutingEnabled = changes.profileRoutingEnabled.newValue !== false;
   }

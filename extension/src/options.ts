@@ -1,3 +1,4 @@
+import { isSupportedWebURL } from "./shared/matcher";
 import type { ChromeProfile, ExtensionStatus, RouteRule, RouterConfig, RuleSnapshot } from "./shared/types";
 
 let config: RouterConfig | null = null;
@@ -11,8 +12,6 @@ let saveUnverified = false;
 let saving = false;
 let connectionIssue: string | null = null;
 let statusMessage = "";
-
-
 let editorSnapshot = "";
 
 function element<T extends HTMLElement>(id: string): T {
@@ -29,8 +28,12 @@ function isDirty(): boolean {
   return config !== null && savedConfig !== null && JSON.stringify(config) !== JSON.stringify(savedConfig);
 }
 
-function setStatus(message: string, tone: "neutral" | "error" = "neutral"): void {
-  statusMessage = tone === "error" ? message : "";
+function isLocked(): boolean {
+  return busy || saveUnverified || !connected;
+}
+
+function setError(message = ""): void {
+  statusMessage = message;
   renderNotice();
   updateControls();
 }
@@ -42,13 +45,14 @@ function renderNotice(): void {
 }
 
 function updateControls(): void {
+  const profilesLocked = !config?.enabled || isLocked() || isDirty();
   for (const input of document.querySelectorAll<HTMLInputElement>(".profile-toggle")) {
     const directory = input.dataset.directory!;
     input.checked = !!config?.enabled && (config.profileRouting?.[directory] ?? (directory === currentProfile ? profileRoutingEnabled : true));
-    input.disabled = !config?.enabled || busy || !connected || saveUnverified || isDirty();
+    input.disabled = profilesLocked;
   }
   element<HTMLElement>("profiles-paused").hidden = !config || config.enabled;
-  const editable = !!config && connected && profiles.length > 0 && !busy && !saveUnverified;
+  const editable = !!config && profiles.length > 0 && !isLocked();
   for (const id of ["add-rule-button", "routing-enabled"]) {
     element<HTMLButtonElement | HTMLInputElement>(id).disabled = !editable;
   }
@@ -56,15 +60,13 @@ function updateControls(): void {
   for (const control of document.querySelectorAll<HTMLInputElement | HTMLButtonElement | HTMLSelectElement>(".rule-controls input, .rule-edit, .rule-pattern, .rule-mode, .rule-destination select, #rule-form input, #rule-form select, #apply-rule-button")) {
     control.disabled = !editable || (control.matches(".rule-controls input") && control.closest(".rule-row")?.getAttribute("data-missing") === "true");
   }
-  element<HTMLButtonElement>("undo-delete").hidden = !deletedRule;
   element<HTMLButtonElement>("undo-delete").disabled = !editable;
   document.querySelector("main")!.setAttribute("aria-busy", String(saving));
   element<HTMLElement>("undo-footer").hidden = !deletedRule;
 }
 
 function markDirty(): void {
-  updateControls();
-  setStatus(isDirty() ? "Saving…" : "");
+  setError();
   // Finish the current interaction before saving.
   queueMicrotask(() => { void saveRules(); });
 }
@@ -81,6 +83,20 @@ function profileLabel(profile: ChromeProfile): string {
   return duplicate ? `${profile.displayName} · ${profile.directory}` : profile.displayName;
 }
 
+function profileOptions(): HTMLOptionElement[] {
+  return profiles.map((profile) => option(profile.directory, profileLabel(profile)));
+}
+
+function switchInput(id: string, label: string): HTMLInputElement {
+  const input = document.createElement("input");
+  input.id = id;
+  input.type = "checkbox";
+  input.className = "switch";
+  input.setAttribute("role", "switch");
+  input.setAttribute("aria-label", label);
+  return input;
+}
+
 function textNode(tag: string, className: string, text: string): HTMLElement {
   const node = document.createElement(tag);
   node.className = className;
@@ -91,7 +107,6 @@ function textNode(tag: string, className: string, text: string): HTMLElement {
 function renderRule(rule: RouteRule): HTMLLIElement {
   const row = document.createElement("li");
   row.className = "rule-row";
-  row.dataset.enabled = String(rule.enabled);
   const profile = profiles.find((item) => item.directory === rule.targetProfileDirectory);
   row.dataset.missing = String(!profile);
   row.dataset.enabled = String(!!profile && rule.enabled);
@@ -110,15 +125,11 @@ function renderRule(rule: RouteRule): HTMLLIElement {
   pattern.spellcheck = false;
   pattern.setAttribute("aria-label", `URL match for ${rule.pattern}`);
   const commitPattern = () => {
-    if (busy || saveUnverified || !connected) return;
+    if (isLocked()) return;
     const value = pattern.value.trim();
-    let valid = !!value;
-    if (valid && rule.matchType === "equals") {
-      try { valid = ["http:", "https:"].includes(new URL(value).protocol); } catch { valid = false; }
-    }
-    if (!valid) {
+    if (!value || (rule.matchType === "equals" && !isSupportedWebURL(value))) {
       pattern.value = rule.pattern;
-      setStatus("URL unchanged. Enter " + (rule.matchType === "equals" ? "a full HTTP or HTTPS URL." : "text to match."), "error");
+      setError("URL unchanged. Enter " + (rule.matchType === "equals" ? "a full HTTP or HTTPS URL." : "text to match."));
       return;
     }
     pattern.value = value;
@@ -139,14 +150,10 @@ function renderRule(rule: RouteRule): HTMLLIElement {
   mode.append(option("contains", "URL contains"), option("equals", "Exact URL"));
   mode.value = rule.matchType;
   mode.addEventListener("change", () => {
-    if (busy || saveUnverified || !connected) return;
-    let valid = true;
-    if (mode.value === "equals") {
-      try { valid = ["http:", "https:"].includes(new URL(rule.pattern).protocol); } catch { valid = false; }
-    }
-    if (!valid) {
+    if (isLocked()) return;
+    if (mode.value === "equals" && !isSupportedWebURL(rule.pattern)) {
       mode.value = rule.matchType;
-      setStatus("Enter a full HTTP or HTTPS URL before choosing Exact URL.", "error");
+      setError("Enter a full HTTP or HTTPS URL before choosing Exact URL.");
       pattern.focus();
       return;
     }
@@ -168,7 +175,7 @@ function renderRule(rule: RouteRule): HTMLLIElement {
   const target = document.createElement("select");
   target.id = `target-${rule.id}`;
   target.setAttribute("aria-label", `Open ${rule.pattern} in profile`);
-  target.replaceChildren(...profiles.map((item) => option(item.directory, profileLabel(item))));
+  target.replaceChildren(...profileOptions());
   if (!profile) {
     const missing = option(rule.targetProfileDirectory, "Profile unavailable");
     missing.disabled = true;
@@ -176,7 +183,7 @@ function renderRule(rule: RouteRule): HTMLLIElement {
   }
   target.value = rule.targetProfileDirectory;
   target.addEventListener("change", () => {
-    if (busy || saveUnverified || !connected) return;
+    if (isLocked()) return;
     if (!profiles.some((item) => item.directory === target.value)) return;
     rule.targetProfileDirectory = target.value;
     row.dataset.missing = "false";
@@ -191,12 +198,7 @@ function renderRule(rule: RouteRule): HTMLLIElement {
   controls.className = "rule-controls";
   const enabledLabel = document.createElement("label");
   enabledLabel.className = "switch-control";
-  const enabled = document.createElement("input");
-  enabled.id = `toggle-${rule.id}`;
-  enabled.type = "checkbox";
-  enabled.className = "switch";
-  enabled.setAttribute("role", "switch");
-  enabled.setAttribute("aria-label", `Enable rule for ${rule.pattern}`);
+  const enabled = switchInput(`toggle-${rule.id}`, `Enable rule for ${rule.pattern}`);
   enabled.checked = !!profile && rule.enabled;
   if (!profile) enabled.title = "Choose an available profile to enable this rule.";
   enabled.addEventListener("change", () => {
@@ -211,15 +213,19 @@ function renderRule(rule: RouteRule): HTMLLIElement {
   return row;
 }
 
+function renderRoutingDescription(): void {
+  element<HTMLElement>("routing-description").textContent = config?.enabled
+    ? "Routing is enabled for all profiles."
+    : "Routing is paused for all profiles.";
+}
+
 function renderRules(): void {
   const rules = config?.rules ?? [];
   element<HTMLOListElement>("rules-list").replaceChildren(...rules.map(renderRule));
   element<HTMLDivElement>("empty-state").hidden = !config || rules.length !== 0;
   element<HTMLDivElement>("loading-state").hidden = config !== null;
   element<HTMLInputElement>("routing-enabled").checked = config?.enabled ?? false;
-  element<HTMLElement>("routing-description").textContent = config?.enabled
-    ? "Routing is enabled for all profiles."
-    : "Routing is paused for all profiles.";
+  renderRoutingDescription();
   updateControls();
 }
 
@@ -255,13 +261,9 @@ function renderProfiles(): void {
       label.className = "profile-row";
       const name = textNode("span", "profile-name", profileLabel(profile));
       if (profile.directory === currentProfile) name.append(textNode("span", "profile-current", "This profile"));
-      const input = document.createElement("input");
-      input.id = `profile-toggle-${profile.directory}`;
-      input.type = "checkbox";
-      input.className = "switch profile-toggle";
+      const input = switchInput(`profile-toggle-${profile.directory}`, `Link routing from ${profileLabel(profile)}`);
+      input.classList.add("profile-toggle");
       input.dataset.directory = profile.directory;
-      input.setAttribute("role", "switch");
-      input.setAttribute("aria-label", `Link routing from ${profileLabel(profile)}`);
       input.addEventListener("change", () => { void saveProfileRouting(input); });
       label.append(name, input);
       row.append(label);
@@ -296,12 +298,12 @@ function updatePatternHelp(): void {
 }
 
 function openEditor(): void {
-  if (!config || busy || saveUnverified || !connected || !profiles.length) return;
+  if (!config || isLocked() || !profiles.length) return;
   const form = element<HTMLFormElement>("rule-form");
   if (form.hidden) {
     form.reset();
     const target = element<HTMLSelectElement>("rule-target");
-    target.replaceChildren(...profiles.map((profile) => option(profile.directory, profileLabel(profile))));
+    target.replaceChildren(...profileOptions());
     target.value = currentProfile ?? profiles[0].directory;
     target.setCustomValidity("");
     updatePatternHelp();
@@ -324,9 +326,8 @@ function applyEditor(event: SubmitEvent): void {
   if (!config || busy) return;
   const pattern = element<HTMLInputElement>("rule-pattern");
   const exact = element<HTMLSelectElement>("rule-match-type").value === "equals";
-  let validURL = false;
-  try { validURL = ["http:", "https:"].includes(new URL(pattern.value.trim()).protocol); } catch { /* A contains pattern need not be a URL. */ }
-  pattern.setCustomValidity(!pattern.value.trim() ? "Enter text to match in the URL." : exact && !validURL ? "Enter a full HTTP or HTTPS URL, such as https://example.com/." : "");
+  const value = pattern.value.trim();
+  pattern.setCustomValidity(!value ? "Enter text to match in the URL." : exact && !isSupportedWebURL(value) ? "Enter a full HTTP or HTTPS URL, such as https://example.com/." : "");
   const target = element<HTMLSelectElement>("rule-target");
   target.setCustomValidity(profiles.some((profile) => profile.directory === target.value) ? "" : "Choose an available Chrome profile.");
   if (!element<HTMLFormElement>("rule-form").reportValidity()) return;
@@ -336,19 +337,18 @@ function applyEditor(event: SubmitEvent): void {
     name: "",
     enabled: true,
     matchType: element<HTMLSelectElement>("rule-match-type").value as RouteRule["matchType"],
-    pattern: pattern.value.trim(),
+    pattern: value,
     targetProfileDirectory: target.value,
   };
   config.rules.push(rule);
   closeEditor();
   renderRules();
   markDirty();
-
 }
 
 let deletedRule: { rule: RouteRule; index: number } | null = null;
 function deleteRule(id: string): void {
-  if (!config || busy || saveUnverified || !connected) return;
+  if (!config || isLocked()) return;
   const index = config.rules.findIndex((rule) => rule.id === id);
   if (index < 0) return;
   deletedRule = { rule: structuredClone(config.rules[index]), index };
@@ -358,7 +358,7 @@ function deleteRule(id: string): void {
   markDirty();
 }
 function undoDelete(): void {
-  if (!config || !deletedRule || busy || saveUnverified || !connected) return;
+  if (!config || !deletedRule || isLocked()) return;
   config.rules.splice(Math.min(deletedRule.index, config.rules.length), 0, deletedRule.rule);
   deletedRule = null;
   renderRules();
@@ -377,8 +377,7 @@ function assertStatus(value: unknown): ExtensionStatus {
 async function loadRules(): Promise<void> {
   if (busy) return;
   busy = true;
-  updateControls();
-  setStatus("Loading rules…");
+  setError();
   try {
     const status = assertStatus(await chrome.runtime.sendMessage({ type: "REFRESH" }));
     profiles = status.profiles;
@@ -396,13 +395,11 @@ async function loadRules(): Promise<void> {
     savedConfig = structuredClone(snapshotConfig);
     saveUnverified = false;
     renderRules();
-    setStatus(checkingSave
-      ? isDirty() ? "Changes weren’t saved. Retry when ready." : ""
-      : status.connected ? "" : "Showing the last saved rules.", checkingSave && isDirty() ? "error" : "neutral");
+    setError(checkingSave && isDirty() ? "Changes weren’t saved. Retry when ready." : "");
   } catch (error) {
-    setStatus(saveUnverified
+    setError(saveUnverified
       ? "Couldn’t confirm the saved rules. Keep this page open and try again."
-      : error instanceof Error ? error.message : "Couldn’t load rules.", "error");
+      : error instanceof Error ? error.message : "Couldn’t load rules.");
     if (!config) {
       element<HTMLDivElement>("loading-state").textContent = "Rules couldn’t be loaded. Resolve the issue above, then try again.";
       element<HTMLElement>("routing-description").textContent = "Routing is unavailable until your rules can be loaded.";
@@ -420,15 +417,14 @@ async function saveRules(): Promise<void> {
     !savedConfig?.rules.some((saved) => saved.id === rule.id && saved.targetProfileDirectory === rule.targetProfileDirectory)
   ));
   if (invalid) {
-    setStatus(`Choose a valid pattern and profile for “${invalid.pattern}”.`, "error");
+    setError(`Choose a valid pattern and profile for “${invalid.pattern}”.`);
     element<HTMLSelectElement>("target-" + invalid.id).focus();
     return;
   }
   const focusId = document.activeElement?.id;
   saving = true;
   busy = true;
-  updateControls();
-  setStatus("Saving…");
+  setError();
   try {
     const status = assertStatus(await chrome.runtime.sendMessage({ type: "SAVE_CONFIG", config: structuredClone(config) }));
     if (!status.snapshot) throw new Error("The saved rules weren’t returned. Refresh to check before trying again.");
@@ -445,10 +441,10 @@ async function saveRules(): Promise<void> {
     profiles = status.profiles;
     renderStatus(status);
     if (!unchanged) renderRules();
-    setStatus("");
-  } catch (error) {
+    setError();
+  } catch {
     saveUnverified = true;
-    setStatus("Checking whether your changes were saved…");
+    setError();
   } finally {
     saving = false;
     busy = false;
@@ -461,7 +457,7 @@ async function saveRules(): Promise<void> {
 }
 
 async function saveProfileRouting(input: HTMLInputElement): Promise<void> {
-  if (busy || !config?.enabled || !connected || saveUnverified || isDirty()) return;
+  if (!config?.enabled || isLocked() || isDirty()) return;
   const directory = input.dataset.directory!;
   const previous = { ...config.profileRouting };
   config.profileRouting = { ...previous, [directory]: input.checked };
@@ -481,13 +477,13 @@ async function saveProfileRouting(input: HTMLInputElement): Promise<void> {
       type: "SET_PROFILE_ROUTING", profileDirectory: directory, enabled: input.checked,
     }));
     applyReadback(status);
-    setStatus("");
+    setError();
   } catch (error) {
     config.profileRouting = previous;
     try {
       applyReadback(assertStatus(await chrome.runtime.sendMessage({ type: "REFRESH" })));
     } catch { /* Preserve the draft and show the error if reconciliation is unavailable. */ }
-    setStatus(error instanceof Error ? error.message : "Couldn’t save this profile’s routing setting.", "error");
+    setError(error instanceof Error ? error.message : "Couldn’t save this profile’s routing setting.");
   } finally {
     busy = false;
     saving = false;
@@ -510,8 +506,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const input = event.currentTarget;
     if (config && !busy && input instanceof HTMLInputElement) {
       config.enabled = input.checked;
-      element<HTMLElement>("routing-description").textContent = input.checked
-        ? "Routing is enabled for all profiles." : "Routing is paused for all profiles.";
+      renderRoutingDescription();
       markDirty();
     }
   });
