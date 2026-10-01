@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 572 128" role="img" aria-label="Profile Traffic Control">
+  <style>
+    text { fill: #23262b; font: 650 44px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; letter-spacing: -1.2px; }
+    @media (prefers-color-scheme: dark) { text { fill: #f1f1f3; } }
+  </style>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="#0066cc"/>
+  <g opacity=".42">
+    <path d="M26 64h20c18 0 14 26 32 26h4" fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round"/>
+    <circle cx="96" cy="90" r="12" fill="#fff"/>
+  </g>
+  <path d="M26 64h20c18 0 14-26 32-26h4" fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round"/>
+  <circle cx="96" cy="38" r="12" fill="#fff"/>
+  <text x="152" y="79">Profile Traffic Control</text>
+</svg>
