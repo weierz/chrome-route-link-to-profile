@@ -38,6 +38,10 @@
   </array>
   <key>NSHumanReadableCopyright</key>
   <string>© 2026 Weier Zhang</string>
+  <key>SUEnableAutomaticChecks</key>
+  <true/>
+  <key>SUScheduledCheckInterval</key>
+  <integer>86400</integer>
   <key>LSMinimumSystemVersion</key>
   <string>13.0</string>
   <key>LSUIElement</key>

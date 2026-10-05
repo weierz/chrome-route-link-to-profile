@@ -4,14 +4,13 @@
   "version": "0.2.2",
   "type": "module",
   "scripts": {
-    "build": "bun run build:native",
+    "build": "bash scripts/package-macos.sh",
     "build:extension": "bun run scripts/build-extension.ts",
-    "build:native": "bash scripts/package-rust.sh",
     "icons": "bun run scripts/render-icons.ts",
-    "test": "bun test extension/tests && bash scripts/run-cargo.sh test --workspace",
-    "test:extension": "bun test extension/tests",
-    "test:rust": "bash scripts/run-cargo.sh test --workspace",
     "release": "bun run scripts/release.ts",
+    "test": "bun test extension/tests && bun run test:swift",
+    "test:extension": "bun test extension/tests",
+    "test:swift": "swift test --scratch-path \"$HOME/Library/Caches/ProfileLinkRouter/build\"",
     "update-key": "bun run scripts/update-key.ts"
   },
   "devDependencies": {

@@ -1,38 +1,31 @@
 # Profile Link Router
 
-Profile Link Router routes links to the local Google Chrome profile where they belong. Version 0.2.2 uses a cross-platform Rust native layer and a Manifest V3 Chrome extension:
+Profile Link Router routes links to the local Google Chrome profile where they belong. Version 0.2.2 is a native Swift app for macOS plus a Manifest V3 Chrome extension:
 
 - The Chrome extension owns rule editing, profile binding, address-bar interception, and click interception.
-- The Rust native host validates routes and launches the selected Chrome profile.
-- The optional Rust tray/menu-bar app installs the native host manifest, routes links from other
-  macOS apps when selected as the default browser, and provides setup diagnostics.
+- The Swift native host validates routes and launches the selected Chrome profile.
+- The menu bar app installs the native host manifest, routes links from other apps when selected as the default browser, guides setup and permissions, and updates itself with Sparkle.
 
-The tray app does not need to remain running. Chrome launches the native host only when a route needs another profile. Everything stays local; there is no account system, analytics, or network service.
+The menu bar app does not need to remain running. Chrome launches the native host only when a route needs another profile. Everything stays local; there is no account system, analytics, or network service.
 
 ## Platforms
 
-The Rust source supports:
-
-- macOS 13 or newer with Google Chrome
-- Windows with Google Chrome
-- Linux with Google Chrome or Chromium at a supported executable path
-
-Native binaries must be compiled on their target operating system. The current packaging script creates a signed macOS app on macOS and standalone binaries on other Unix environments.
+macOS 13 or newer with Google Chrome. Windows and Linux versions are planned as separate native apps; [the contract](docs/contract.md) lists what they must match so the extension and your rules work unchanged.
 
 ## Build
 
-The local toolchain requires Bun and Rust.
+The local toolchain requires Bun and Swift 6 (Xcode or the Command Line Tools).
 
 ```bash
 bun install
 bun run build
 ```
 
-Cargo cannot hard-link build scripts inside some synced folders such as Dropbox. If the build fails with `Operation not permitted` under `target/`, set `CARGO_TARGET_DIR` to a directory outside the synced folder; packaging uses it too.
+Swift's build cache lives in `~/Library/Caches/ProfileLinkRouter`, outside the repository (override with `PLR_BUILD_DIR`). The app is signed there too, because synced folders such as Dropbox add Finder metadata that code signing rejects; the build then copies it to `dist/`. Avoid plain `swift build` in the repository, which would put its cache in `.build/`.
 
-On macOS this creates:
+This creates:
 
-- `dist/Profile Link Router.app` — Rust menu-bar app containing the native host
+- `dist/Profile Link Router.app` — the menu bar app, with the native host and Sparkle inside
 - `dist/extension` — unpacked Manifest V3 extension
 
 Run all tests with:
@@ -52,7 +45,7 @@ macOS asks you once to let Profile Link Router read each browser's profile list:
 ## Install the native app
 
 1. Move `dist/Profile Link Router.app` into `/Applications`.
-2. Open it once. The menu-bar app registers the bundled Rust native host and prepares the bundled extension in `~/Library/Application Support/Profile Link Router/extension`.
+2. Open it once. The menu bar app registers the bundled native host and prepares the bundled extension in `~/Library/Application Support/Profile Link Router/extension`.
 3. The app may then remain open in the menu bar or be quit. Routing continues because Chrome starts the helper on demand.
 4. To route links from Mail, Slack, Notion, and other apps, choose **Profile Link Router**
    as the default web browser in macOS System Settings.
@@ -130,11 +123,11 @@ The master switch takes precedence: when it is off, all profile switches show of
 
 ## Architecture
 
-The Cargo workspace contains three Rust packages:
+The Swift package (`Package.swift`) has three targets:
 
-- `native/router-core` — config storage, matching, Chrome profile discovery, safe process launching, host registration, and native-message framing
-- `native/native-host` — one-shot Chrome native-messaging process
-- `native/tray-app` — cross-platform system tray app that registers the bundled helper
+- `Sources/RouterCore` — config storage, matching, Chrome profile discovery, safe process launching, host registration, extension deployment, and native-message framing
+- `Sources/ProfileLinkRouterNativeHost` — one-shot Chrome native-messaging process
+- `Sources/ProfileLinkRouter` — the AppKit menu bar app, with Sparkle for updates
 
 The extension caches the shared rule snapshot in `chrome.storage.local` for synchronous matching and installs dynamic main-frame routing rules. The native host reloads the shared configuration before every launch and validates the requested destination against discovered Chrome profiles.
 
@@ -142,16 +135,16 @@ The extension caches the shared rule snapshot in `chrome.storage.local` for sync
 
 ```bash
 bun run build:extension  # build dist/extension
-bun run build:native     # build Rust native artifacts for the current OS
+bun run build            # build and sign dist/Profile Link Router.app
+bun run icons            # render every icon from scripts/render-icons.ts
 bun run test:extension   # run TypeScript tests
-bun run test:rust        # run Rust workspace tests
+bun run test:swift       # run Swift tests
 ```
 
 ## Limitations
 
-- External-app routing currently requires macOS and Profile Link Router as the default browser.
+- External-app routing requires Profile Link Router as the default browser.
 - Each participating source profile must have the extension installed and be automatically identifiable.
 - Cross-profile openings may focus the destination even when the gesture requested a background tab.
 - Address-bar routing may briefly display the extension handoff page.
-- Linux tray support requires the system GTK/AppIndicator libraries used by `tray-icon`.
-- Windows and Linux packaging/installers are source-ready but must be built and validated on those operating systems.
+- macOS only for now.
