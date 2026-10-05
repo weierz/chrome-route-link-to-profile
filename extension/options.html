@@ -3,13 +3,13 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Rules — Profile Traffic Control</title>
+    <title>Rules — Profile Link Router</title>
     <link rel="stylesheet" href="options.css">
   </head>
   <body>
     <header class="app-header">
       <div class="app-bar">
-        <span class="app-name"><img src="icons/icon-48.png" width="24" height="24" alt="">Profile Traffic Control</span>
+        <span class="app-name"><img src="icons/icon-48.png" width="24" height="24" alt="">Profile Link Router</span>
         <span id="current-profile" class="current-profile">Detecting profile…</span>
       </div>
     </header>
@@ -20,8 +20,14 @@
         <button id="profiles-tab" type="button" role="tab" aria-controls="profiles-panel" aria-selected="false" tabindex="-1">Profiles</button>
       </div>
       <section id="connection-notice" class="notice" aria-label="Connection issue" hidden>
-        <p id="connection-message" role="status" aria-live="polite"></p>
-        <button id="retry-button" class="text-button" type="button">Try again</button>
+        <div class="notice-text" role="status" aria-live="polite">
+          <p id="connection-title" class="notice-title" hidden>Allow access to browser data</p>
+          <p id="connection-message"></p>
+        </div>
+        <div class="notice-actions">
+          <button id="privacy-button" class="primary" type="button" hidden>Open Privacy &amp; Security</button>
+          <button id="retry-button" class="text-button" type="button">Try again</button>
+        </div>
       </section>
 
       <section id="rules-panel" role="tabpanel" aria-labelledby="rules-tab">

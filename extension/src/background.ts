@@ -2,6 +2,7 @@ import { shouldCloseSourceAfterRoute, shouldReplaceLastProfileTab } from "./shar
 import { findMatchingRule, isSupportedWebURL } from "./shared/matcher";
 import { buildNavigationRoutingRules } from "./shared/navigation-routing";
 import { isProfileRoutingEnabled, resolveProfileBinding } from "./shared/profile-binding";
+import { compareVersions } from "./shared/version";
 import {
   isNativeResponse,
   isRouterConfig,
@@ -21,8 +22,9 @@ import type {
   RuntimeMessage,
 } from "./shared/types";
 
-const NATIVE_HOST = "dev.profiletrafficcontrol.nativehost";
-const REFRESH_ALARM = "profile-traffic-control-refresh";
+const NATIVE_HOST = "com.weierz.profilelinkrouter";
+const REFRESH_ALARM = "profile-link-router-refresh";
+const LEGACY_REFRESH_ALARM = "profile-traffic-control-refresh";
 const PROFILE_DETECTION_ERROR = "Chrome could not identify this profile. Links will stay in this window.";
 const NAVIGATION_BYPASS_PREFIX = "navigationBypass:";
 const PENDING_CLOSED_ROUTE_PREFIX = "pendingClosedRoute:";
@@ -38,6 +40,8 @@ const STORAGE_KEYS = {
   ruleSnapshot: "ruleSnapshot",
   connected: "connected",
   lastError: "lastError",
+  lastErrorCode: "lastErrorCode",
+  reloadedForVersion: "reloadedForVersion",
   lastSyncAt: "lastSyncAt",
 } as const;
 
@@ -134,11 +138,34 @@ function advanceRouteTiming(
   return updated;
 }
 
+class NativeError extends Error {
+  constructor(message: string, readonly code: string | null) {
+    super(message);
+  }
+}
+
+function errorCode(error: unknown): string | null {
+  return error instanceof NativeError ? error.code : null;
+}
+
 async function sendNative(request: NativeRequest): Promise<NativeResponse> {
   const value: unknown = await chrome.runtime.sendNativeMessage(NATIVE_HOST, request);
   if (!isNativeResponse(value)) throw new Error("The native helper returned an invalid response.");
-  if (!value.ok) throw new Error(value.error || "The native helper rejected the request.");
+  if (!value.ok) {
+    throw new NativeError(value.error || "The native helper rejected the request.", value.errorCode ?? null);
+  }
   return value;
+}
+
+// An app update rewrites the managed extension files; reload once so Chrome runs them.
+// A development copy the app does not manage is reloaded at most once per app version.
+async function reloadIfAppUpdated(appVersion: unknown): Promise<void> {
+  if (typeof appVersion !== "string") return;
+  if (compareVersions(appVersion, chrome.runtime.getManifest().version) <= 0) return;
+  const state = await chrome.storage.local.get(STORAGE_KEYS.reloadedForVersion);
+  if (state.reloadedForVersion === appVersion) return;
+  await chrome.storage.local.set({ [STORAGE_KEYS.reloadedForVersion]: appVersion });
+  chrome.runtime.reload();
 }
 
 async function updateActionStatus(): Promise<void> {
@@ -430,6 +457,7 @@ async function handleClosedSourceRoute(tabId: number): Promise<void> {
     await chrome.storage.local.set({
       [STORAGE_KEYS.connected]: false,
       [STORAGE_KEYS.lastError]: message,
+      [STORAGE_KEYS.lastErrorCode]: errorCode(error),
     });
     try {
       await clearNavigationRedirectRules();
@@ -487,7 +515,7 @@ async function setProfileRouting(enabled: boolean, profileDirectory?: string): P
   if (!directory) throw new Error("Choose an available Chrome profile.");
   const response = await sendNative({ operation: "setProfileRouting", profileDirectory: directory, enabled });
   if (!isRuleSnapshot(response.snapshot) || response.snapshot.profileRouting?.[directory] !== enabled) {
-    throw new Error("The profile preference could not be confirmed. Update the Profile Traffic Control app and try again.");
+    throw new Error("The profile preference could not be confirmed. Update the Profile Link Router app and try again.");
   }
   return refreshNativeDataImpl();
 }
@@ -499,6 +527,7 @@ async function refreshNativeDataImpl(): Promise<ExtensionStatus> {
       sendNative({ operation: "listProfiles" }),
       sendNative({ operation: "getRuleSnapshot" }),
     ]);
+    await reloadIfAppUpdated(health.appVersion);
     const profiles = parseProfiles(profilesResponse.profiles);
     let snapshot = isRuleSnapshot(snapshotResponse.snapshot) ? snapshotResponse.snapshot : null;
     if (!snapshot) throw new Error("The native helper did not provide a valid rule snapshot.");
@@ -526,6 +555,7 @@ async function refreshNativeDataImpl(): Promise<ExtensionStatus> {
       [STORAGE_KEYS.lastError]: navigationRoutingError ?? (profileBinding
         ? null
         : PROFILE_DETECTION_ERROR),
+      [STORAGE_KEYS.lastErrorCode]: null,
       [STORAGE_KEYS.lastSyncAt]: lastSyncAt,
     });
   } catch (error) {
@@ -539,6 +569,7 @@ async function refreshNativeDataImpl(): Promise<ExtensionStatus> {
       [STORAGE_KEYS.connected]: false,
       [STORAGE_KEYS.profileBinding]: null,
       [STORAGE_KEYS.lastError]: message,
+      [STORAGE_KEYS.lastErrorCode]: errorCode(error),
     });
   }
   await updateActionStatus();
@@ -549,6 +580,7 @@ async function getStatus(): Promise<ExtensionStatus> {
   const state = await chrome.storage.local.get([
     STORAGE_KEYS.connected,
     STORAGE_KEYS.lastError,
+    STORAGE_KEYS.lastErrorCode,
     STORAGE_KEYS.lastSyncAt,
     STORAGE_KEYS.profileBinding,
     STORAGE_KEYS.profiles,
@@ -563,6 +595,7 @@ async function getStatus(): Promise<ExtensionStatus> {
       : state.profileRoutingEnabled !== false,
     connected: state.connected === true,
     lastError: typeof state.lastError === "string" ? state.lastError : null,
+    lastErrorCode: typeof state.lastErrorCode === "string" ? state.lastErrorCode : null,
     lastSyncAt: typeof state.lastSyncAt === "number" ? state.lastSyncAt : null,
     profileBinding,
     profiles: parseProfiles(state.profiles),
@@ -593,6 +626,7 @@ async function saveConfig(config: RouterConfig): Promise<ExtensionStatus> {
     [STORAGE_KEYS.profiles]: profiles,
     [STORAGE_KEYS.ruleSnapshot]: snapshot,
     [STORAGE_KEYS.lastError]: navigationRoutingError ?? (profileBinding ? null : PROFILE_DETECTION_ERROR),
+    [STORAGE_KEYS.lastErrorCode]: null,
     [STORAGE_KEYS.lastSyncAt]: Date.now(),
   });
   await updateActionStatus();
@@ -681,6 +715,7 @@ async function routeURL(
     await chrome.storage.local.set({
       [STORAGE_KEYS.connected]: false,
       [STORAGE_KEYS.lastError]: error instanceof Error ? error.message : "Routing failed.",
+      [STORAGE_KEYS.lastErrorCode]: errorCode(error),
     });
     try {
       await clearNavigationRedirectRules();
@@ -730,6 +765,7 @@ async function routeNavigation(
     await chrome.storage.local.set({
       [STORAGE_KEYS.connected]: false,
       [STORAGE_KEYS.lastError]: messageText,
+      [STORAGE_KEYS.lastErrorCode]: errorCode(error),
     });
     try {
       await clearNavigationRedirectRules();
@@ -748,6 +784,9 @@ async function handleMessage(message: RuntimeMessage, sender: chrome.runtime.Mes
       return getStatus();
     case "REFRESH":
       return refreshNativeData();
+    case "OPEN_PRIVACY_SETTINGS":
+      await sendNative({ operation: "openPrivacySettings" });
+      return { ok: true };
     case "SAVE_CONFIG":
       return serializeSettings(() => saveConfig(message.config));
     case "SET_PROFILE_ROUTING":
@@ -760,6 +799,7 @@ async function handleMessage(message: RuntimeMessage, sender: chrome.runtime.Mes
 }
 
 async function initialize(): Promise<void> {
+  await chrome.alarms.clear(LEGACY_REFRESH_ALARM);
   await chrome.alarms.create(REFRESH_ALARM, { periodInMinutes: 1 });
   await cleanupExpiredSessionRoutingState();
   await refreshNativeData();

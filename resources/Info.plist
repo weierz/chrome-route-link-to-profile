@@ -5,15 +5,17 @@
   <key>CFBundleDevelopmentRegion</key>
   <string>en</string>
   <key>CFBundleDisplayName</key>
-  <string>Profile Traffic Control</string>
+  <string>Profile Link Router</string>
   <key>CFBundleExecutable</key>
-  <string>ProfileTrafficControl</string>
+  <string>ProfileLinkRouter</string>
+  <key>CFBundleIconFile</key>
+  <string>AppIcon</string>
   <key>CFBundleIdentifier</key>
-  <string>dev.will.ProfileTrafficControl</string>
+  <string>com.weierz.ProfileLinkRouter</string>
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
   <key>CFBundleName</key>
-  <string>Profile Traffic Control</string>
+  <string>Profile Link Router</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
@@ -34,6 +36,8 @@
       </array>
     </dict>
   </array>
+  <key>NSHumanReadableCopyright</key>
+  <string>© 2026 Weier Zhang</string>
   <key>LSMinimumSystemVersion</key>
   <string>13.0</string>
   <key>LSUIElement</key>

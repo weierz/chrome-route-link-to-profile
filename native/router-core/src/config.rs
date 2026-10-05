@@ -1,4 +1,4 @@
-use crate::{MatchType, RouteRule, RouterConfig};
+use crate::{AppPaths, MatchType, RouteRule, RouterConfig};
 use anyhow::{bail, Context, Result};
 use std::collections::{HashMap, HashSet};
 use std::{
@@ -11,11 +11,24 @@ use std::{
 #[derive(Clone, Debug)]
 pub struct ConfigStore {
     path: PathBuf,
+    legacy_path: Option<PathBuf>,
 }
 
 impl ConfigStore {
     pub fn new(path: PathBuf) -> Self {
-        Self { path }
+        Self {
+            path,
+            legacy_path: None,
+        }
+    }
+
+    // The live store imports the configuration saved under the app's previous
+    // name the first time it is read.
+    pub fn for_app(paths: &AppPaths) -> Self {
+        Self {
+            path: paths.config_path.clone(),
+            legacy_path: Some(paths.legacy_config_path()),
+        }
     }
 
     pub fn load(&self) -> Result<RouterConfig> {
@@ -32,10 +45,15 @@ impl ConfigStore {
     }
 
     fn read_or_default(&self) -> Result<RouterConfig> {
-        if !self.path.exists() {
-            return Ok(RouterConfig::default());
-        }
-        let bytes = fs::read(&self.path).context("Could not read the routing configuration.")?;
+        let source = if self.path.exists() {
+            &self.path
+        } else {
+            match self.legacy_path.as_ref().filter(|path| path.exists()) {
+                Some(legacy) => legacy,
+                None => return Ok(RouterConfig::default()),
+            }
+        };
+        let bytes = fs::read(source).context("Could not read the routing configuration.")?;
         let config =
             serde_json::from_slice(&bytes).context("The routing configuration is malformed.")?;
         validate(&config)?;
@@ -412,6 +430,32 @@ mod tests {
         let config = store.load().unwrap();
         assert_eq!(config.profile_routing.get("Default"), Some(&false));
         assert_eq!(config.profile_routing.get("Profile 1"), Some(&false));
+    }
+
+    #[test]
+    fn imports_the_legacy_configuration_once_without_changing_it() {
+        let directory = tempfile::tempdir().unwrap();
+        let legacy = directory.path().join("legacy/config.json");
+        fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+        let original = RouterConfig {
+            revision: 3,
+            rules: vec![rule("example.com", MatchType::Contains, true, "Default")],
+            ..RouterConfig::default()
+        };
+        fs::write(&legacy, serde_json::to_vec(&original).unwrap()).unwrap();
+        let store = ConfigStore {
+            path: directory.path().join("current/config.json"),
+            legacy_path: Some(legacy.clone()),
+        };
+        assert_eq!(store.load().unwrap(), original);
+        assert!(directory.path().join("current/config.json").is_file());
+        store.set_profile_routing("Default", false, false).unwrap();
+        let untouched: RouterConfig = serde_json::from_slice(&fs::read(&legacy).unwrap()).unwrap();
+        assert_eq!(untouched, original);
+        assert_eq!(
+            store.load().unwrap().profile_routing.get("Default"),
+            Some(&false)
+        );
     }
 
     #[test]

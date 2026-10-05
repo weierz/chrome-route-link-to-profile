@@ -11,6 +11,7 @@ let busy = false;
 let saveUnverified = false;
 let saving = false;
 let connectionIssue: string | null = null;
+let browserAccessDenied = false;
 let statusMessage = "";
 let editorSnapshot = "";
 
@@ -40,8 +41,12 @@ function setError(message = ""): void {
 
 function renderNotice(): void {
   const issue = statusMessage || connectionIssue;
+  // The privacy pane can only be opened on macOS, where the native message names its path.
+  const accessIssue = browserAccessDenied && issue === connectionIssue && navigator.userAgent.includes("Mac");
   element<HTMLElement>("connection-notice").hidden = !issue;
   element<HTMLElement>("connection-message").textContent = issue || "";
+  element<HTMLElement>("connection-title").hidden = !accessIssue;
+  element<HTMLButtonElement>("privacy-button").hidden = !accessIssue;
 }
 
 function updateControls(): void {
@@ -231,6 +236,7 @@ function renderRules(): void {
 
 function renderStatus(status: ExtensionStatus): void {
   connected = status.connected;
+  browserAccessDenied = status.lastErrorCode === "browserAccessDenied";
   profileRoutingEnabled = status.profileRoutingEnabled !== false;
   currentProfile = status.profileBinding;
   const profile = profiles.find((item) => item.directory === currentProfile);
@@ -242,7 +248,7 @@ function renderStatus(status: ExtensionStatus): void {
     profileElement.textContent = "Current profile unavailable";
   }
   connectionIssue = status.lastError || (!connected
-    ? "Couldn’t connect. Open the Profile Traffic Control app, then try again."
+    ? "Couldn’t connect. Open the Profile Link Router app, then try again."
     : !currentProfile
       ? "Chrome couldn’t identify this profile. Sign in to Chrome with a unique account, then try again. Links will open here until the profile is identified."
       : null);
@@ -511,6 +517,13 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
   element<HTMLButtonElement>("add-rule-button").addEventListener("click", () => openEditor());
+  element<HTMLButtonElement>("privacy-button").addEventListener("click", async () => {
+    try {
+      assertStatus(await chrome.runtime.sendMessage({ type: "OPEN_PRIVACY_SETTINGS" }));
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Couldn’t open Privacy & Security settings.");
+    }
+  });
   element<HTMLButtonElement>("retry-button").addEventListener("click", () => {
     if (isDirty() && connected && !saveUnverified) void saveRules();
     else void loadRules();

@@ -1,14 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 572 128" role="img" aria-label="Profile Traffic Control">
-  <style>
-    text { fill: #23262b; font: 650 44px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; letter-spacing: -1.2px; }
-    @media (prefers-color-scheme: dark) { text { fill: #f1f1f3; } }
-  </style>
-  <rect x="4" y="4" width="120" height="120" rx="28" fill="#0066cc"/>
-  <g opacity=".42">
-    <path d="M26 64h20c18 0 14 26 32 26h4" fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round"/>
-    <circle cx="96" cy="90" r="12" fill="#fff"/>
-  </g>
-  <path d="M26 64h20c18 0 14-26 32-26h4" fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round"/>
-  <circle cx="96" cy="38" r="12" fill="#fff"/>
-  <text x="152" y="79">Profile Traffic Control</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 128" role="img" aria-label="Profile Link Router">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3b8df7"/><stop offset="1" stop-color="#1259d6"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".18"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="27" fill="url(#tile)"/>
+  <rect x="4" y="4" width="120" height="120" rx="27" fill="url(#sheen)"/>
+  <rect x="4.5" y="4.5" width="119" height="119" rx="26.5" fill="none" stroke="#fff" stroke-opacity=".16"/>
+  <g opacity=".42"><path d="M28 64h14c16 0 14 23 30 23" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round"/><mask id="pb"><circle cx="88" cy="87" r="17" fill="#fff"/><circle cx="88" cy="82.5" r="5.6" fill="#000"/><ellipse cx="88" cy="101" rx="10.5" ry="8.5" fill="#000"/></mask><circle cx="88" cy="87" r="17" fill="#fff" mask="url(#pb)"/></g>
+  <path d="M28 64h14c16 0 14 -23 30 -23" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round"/><mask id="pt"><circle cx="88" cy="41" r="17" fill="#fff"/><circle cx="88" cy="36.5" r="5.6" fill="#000"/><ellipse cx="88" cy="55" rx="10.5" ry="8.5" fill="#000"/></mask><circle cx="88" cy="41" r="17" fill="#fff" mask="url(#pt)"/>
+  <circle cx="26" cy="64" r="7.5" fill="#fff"/><text x="150" y="79" fill="#1d2025" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="44" font-weight="600" letter-spacing="-0.6">Profile Link Router</text>
 </svg>

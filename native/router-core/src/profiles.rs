@@ -1,18 +1,37 @@
-use crate::{AppPaths, ChromeProfile};
+use crate::{AppPaths, ChromeProfile, APP_NAME};
 use anyhow::{Context, Result};
 use serde_json::Value;
 use std::io;
 
-#[cfg(target_os = "macos")]
-const PROFILE_ACCESS_DENIED: &str = "macOS blocked access to Chrome profile data. Restore Profile Traffic Control’s permission to read Google Chrome data, then try again.";
-#[cfg(not(target_os = "macos"))]
-const PROFILE_ACCESS_DENIED: &str = "Access to Chrome profile data was denied. Restore permission to read Google Chrome data, then try again.";
+pub const CHROME_DISPLAY_NAME: &str = "Google Chrome";
+
+/// How to restore the privacy permission that lets this app read a browser's profile list.
+pub fn browser_access_guidance(browser: &str) -> String {
+    if cfg!(target_os = "macos") {
+        format!(
+            "macOS is blocking access to {browser} data. Go to \u{f8ff} → System Settings → Privacy & Security → Files & Folders → {APP_NAME}, then turn on {browser}."
+        )
+    } else {
+        format!(
+            "Access to {browser} data was denied. Allow {APP_NAME} to read {browser}’s profile folder, then try again."
+        )
+    }
+}
+
+/// True when an operating-system privacy control, not a missing file, blocked a read.
+pub fn is_access_denied(error: &anyhow::Error) -> bool {
+    error.chain().any(|cause| {
+        cause
+            .downcast_ref::<io::Error>()
+            .is_some_and(|error| error.kind() == io::ErrorKind::PermissionDenied)
+    })
+}
 
 fn profile_read_error(error: io::Error) -> anyhow::Error {
     let message = match error.kind() {
-        io::ErrorKind::PermissionDenied => PROFILE_ACCESS_DENIED,
-        io::ErrorKind::NotFound => "Google Chrome profile metadata was not found.",
-        _ => "Could not read Chrome profile metadata.",
+        io::ErrorKind::PermissionDenied => browser_access_guidance(CHROME_DISPLAY_NAME),
+        io::ErrorKind::NotFound => "Google Chrome profile metadata was not found.".to_owned(),
+        _ => "Could not read Chrome profile metadata.".to_owned(),
     };
     anyhow::Error::new(error).context(message)
 }
@@ -247,19 +266,22 @@ mod tests {
     #[test]
     fn permission_denial_preserves_the_cause_and_explains_recovery() {
         let error = profile_read_error(io::Error::from(io::ErrorKind::PermissionDenied));
-        assert_eq!(error.to_string(), PROFILE_ACCESS_DENIED);
+        let guidance = browser_access_guidance(CHROME_DISPLAY_NAME);
+        assert_eq!(error.to_string(), guidance);
+        assert!(is_access_denied(&error));
         assert_eq!(
             error.downcast_ref::<io::Error>().unwrap().kind(),
             io::ErrorKind::PermissionDenied
         );
-        assert!(error.to_string().contains("Restore"));
+        assert!(guidance.contains("Google Chrome"));
+        #[cfg(target_os = "macos")]
+        assert!(guidance.contains("Privacy & Security → Files & Folders → Profile Link Router"));
         assert!(!error.to_string().contains("not found"));
         #[cfg(unix)]
         for code in [1, 13] {
-            assert_eq!(
-                profile_read_error(io::Error::from_raw_os_error(code)).to_string(),
-                PROFILE_ACCESS_DENIED
-            );
+            let error = profile_read_error(io::Error::from_raw_os_error(code));
+            assert_eq!(error.to_string(), guidance);
+            assert!(is_access_denied(&error));
         }
     }
 
@@ -273,6 +295,7 @@ mod tests {
         );
         std::fs::remove_file(&discovery.paths.chrome_local_state_path).unwrap();
         let missing = discovery.profiles().unwrap_err();
+        assert!(!is_access_denied(&missing));
         assert_eq!(
             missing.to_string(),
             "Google Chrome profile metadata was not found."

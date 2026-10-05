@@ -38,14 +38,17 @@ let identity: { id: string; email: string };
 let nativeAvailable: boolean;
 let nativeSnapshot: RuleSnapshot;
 let rejectRuleInstall: boolean;
+let profilesFailure: NativeResponse | null;
+let appVersion: string;
+const reload = mock(() => {});
 let dynamicRules: chrome.declarativeNetRequest.Rule[];
 const openOptionsPage = mock(async () => {});
 const removeTab = mock(async (_tabId: number) => {});
 const sendNativeMessage = mock(async (_host: string, request: NativeRequest) => {
   if (!nativeAvailable) throw new Error("Native helper is unavailable.");
   switch (request.operation) {
-    case "health": return { ok: true };
-    case "listProfiles": return { ok: true, profiles };
+    case "health": return { ok: true, appVersion };
+    case "listProfiles": return profilesFailure ?? { ok: true, profiles };
     case "getRuleSnapshot": return { ok: true, snapshot: nativeSnapshot };
     case "identifyProfile": return { ok: true, profileDirectory: identifiedDirectory };
     case "routeUrl": return nativeRoute;
@@ -77,6 +80,8 @@ beforeAll(async () => {
       getURL: (path: string) => `chrome-extension://test-extension/${path}`,
       sendNativeMessage,
       openOptionsPage,
+      getManifest: () => manifest,
+      reload,
       onInstalled: unusedEvent(),
       onStartup: unusedEvent(),
       onMessage: { addListener: (listener: MessageListener) => { listeners.message = listener; } },
@@ -151,6 +156,9 @@ beforeEach(() => {
   nativeAvailable = true;
   nativeSnapshot = structuredClone(snapshot);
   rejectRuleInstall = false;
+  profilesFailure = null;
+  appVersion = manifest.version;
+  reload.mockClear();
   dynamicRules = [];
   openOptionsPage.mockClear();
   removeTab.mockClear();
@@ -460,4 +468,27 @@ test("a click to a known missing destination keeps the source tab open and does 
   expect(result.fallbackOpened).toBe(true);
   expect(removeTab).not.toHaveBeenCalled();
   expect(sendNativeMessage).not.toHaveBeenCalled();
+});
+
+describe("native errors and app updates", () => {
+  test("a privacy denial is reported with its code and cleared after access returns", async () => {
+    profilesFailure = { ok: false, error: "macOS is blocking access to Google Chrome data.", errorCode: "browserAccessDenied" };
+    const denied = await message({ type: "REFRESH" });
+    expect(denied.lastErrorCode).toBe("browserAccessDenied");
+    expect(denied.lastError).toContain("blocking access");
+    profilesFailure = null;
+    const restored = await message({ type: "REFRESH" });
+    expect(restored.lastErrorCode).toBeNull();
+    expect(restored.connected).toBe(true);
+  });
+
+  test("a newer app reloads the extension once for that version", async () => {
+    appVersion = "999.0.0";
+    await message({ type: "REFRESH" });
+    await message({ type: "REFRESH" });
+    expect(reload).toHaveBeenCalledTimes(1);
+    appVersion = manifest.version;
+    await message({ type: "REFRESH" });
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
 });

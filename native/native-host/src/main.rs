@@ -1,18 +1,22 @@
 use anyhow::{anyhow, bail, Result};
-use profile_traffic_control_core::{
-    is_supported_web_url, read_framed_message, write_framed_message, AppPaths, ConfigStore,
-    NativeRequest, NativeResponse, ProfileDiscovery, RouteEngine, RuleSnapshot, VERSION,
+use profile_link_router_core::{
+    is_access_denied, is_supported_web_url, open_privacy_settings, read_framed_message,
+    write_framed_message, AppPaths, ConfigStore, NativeRequest, NativeResponse, ProfileDiscovery,
+    RouteEngine, RuleSnapshot, VERSION,
 };
 use std::io::{stdin, stdout};
 use url::Url;
 
 fn main() {
     let response = run().unwrap_or_else(|error| {
-        eprintln!("ProfileTrafficControlNativeHost: {error:#}");
-        NativeResponse::failure(native_error_message(&error))
+        eprintln!("ProfileLinkRouterNativeHost: {error:#}");
+        NativeResponse {
+            error_code: is_access_denied(&error).then(|| "browserAccessDenied".to_owned()),
+            ..NativeResponse::failure(native_error_message(&error))
+        }
     });
     if let Err(error) = write_framed_message(&mut stdout().lock(), &response) {
-        eprintln!("ProfileTrafficControlNativeHost: {error:#}");
+        eprintln!("ProfileLinkRouterNativeHost: {error:#}");
     }
 }
 
@@ -35,7 +39,7 @@ fn run() -> Result<NativeResponse> {
 
 fn handle(request: NativeRequest) -> Result<NativeResponse> {
     let paths = AppPaths::live()?;
-    let store = ConfigStore::new(paths.config_path.clone());
+    let store = ConfigStore::for_app(&paths);
     let discovery = ProfileDiscovery::new(paths.clone());
 
     match request.operation.as_str() {
@@ -45,6 +49,10 @@ fn handle(request: NativeRequest) -> Result<NativeResponse> {
                 app_version: Some(VERSION.into()),
                 ..NativeResponse::success()
             })
+        }
+        "openPrivacySettings" => {
+            open_privacy_settings()?;
+            Ok(NativeResponse::success())
         }
         "listProfiles" => Ok(NativeResponse {
             profiles: Some(discovery.profiles()?),

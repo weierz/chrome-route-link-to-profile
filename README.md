@@ -1,6 +1,6 @@
-# Profile Traffic Control
+# Profile Link Router
 
-Profile Traffic Control routes links to the local Google Chrome profile where they belong. Version 0.2.2 uses a cross-platform Rust native layer and a Manifest V3 Chrome extension:
+Profile Link Router routes links to the local Google Chrome profile where they belong. Version 0.2.2 uses a cross-platform Rust native layer and a Manifest V3 Chrome extension:
 
 - The Chrome extension owns rule editing, profile binding, address-bar interception, and click interception.
 - The Rust native host validates routes and launches the selected Chrome profile.
@@ -28,9 +28,11 @@ bun install
 bun run build
 ```
 
+Cargo cannot hard-link build scripts inside some synced folders such as Dropbox. If the build fails with `Operation not permitted` under `target/`, set `CARGO_TARGET_DIR` to a directory outside the synced folder; packaging uses it too.
+
 On macOS this creates:
 
-- `dist/Profile Traffic Control.app` — Rust menu-bar app containing the native host
+- `dist/Profile Link Router.app` — Rust menu-bar app containing the native host
 - `dist/extension` — unpacked Manifest V3 extension
 
 Run all tests with:
@@ -41,27 +43,48 @@ bun run test
 
 ## macOS signing and profile-data permission
 
-Packaging uses `PTC_CODESIGN_IDENTITY` when set, otherwise reuses the certificate recorded in `.build/macos-signing-identity`. On the first signed build it selects a unique Developer ID Application or Apple Development identity from the local keychain. Ambiguous identities require an explicit choice. The selected certificate is pinned for later builds; changing it is an identity migration and may require renewed macOS permission.
+Packaging uses `PLR_CODESIGN_IDENTITY` when set, otherwise reuses the certificate recorded in `.build/macos-signing-identity`. On the first signed build it selects a unique Developer ID Application or Apple Development identity from the local keychain. Ambiguous identities require an explicit choice. The selected certificate is pinned for later builds; changing it is an identity migration and may require renewed macOS permission.
 
 Without a certificate, packaging warns and falls back to ad-hoc signing for local development. Ad-hoc signatures change identity between builds and can invalidate saved privacy permissions. The native helper is signed separately with a fixed identifier before the app is signed and verified. Apple Development signing here is for local use, not a notarized distribution release.
 
-If Rules says macOS blocked Chrome profile data, open **System Settings → Privacy & Security → Files & Folders → Profile Traffic Control**, enable **Google Chrome**, and then select **Refresh** in Rules. Grant only the relevant app-data permission. Reinstalling the Chrome connection does not restore privacy permissions. Direct helper execution from a terminal does not prove Chrome-launched access because macOS attributes access to the responsible app.
+macOS asks you once to let Profile Link Router read each browser's profile list: go to  → System Settings → Privacy & Security → Files & Folders → Profile Link Router, then turn on Google Chrome. The Rules page and the menu bar both link straight to that pane. See [Allow access to browser data](docs/permissions.md) for screenshots and details. Direct helper execution from a terminal does not prove Chrome-launched access because macOS attributes access to the responsible app.
 
 ## Install the native app
 
-1. Move `dist/Profile Traffic Control.app` into `/Applications`.
-2. Open it once. The menu-bar app registers the bundled Rust native host and prepares the bundled extension in `~/Library/Application Support/Profile Traffic Control/extension`.
+1. Move `dist/Profile Link Router.app` into `/Applications`.
+2. Open it once. The menu-bar app registers the bundled Rust native host and prepares the bundled extension in `~/Library/Application Support/Profile Link Router/extension`.
 3. The app may then remain open in the menu bar or be quit. Routing continues because Chrome starts the helper on demand.
-4. To route links from Mail, Slack, Notion, and other apps, choose **Profile Traffic Control**
+4. To route links from Mail, Slack, Notion, and other apps, choose **Profile Link Router**
    as the default web browser in macOS System Settings.
+
+## Menu bar
+
+The menu bar icon follows the system's light and dark appearance. Its menu shows whether routing is ready and offers:
+
+- **Open Rules…** (⌘,) — the extension's Rules page in Chrome.
+- **Allow Access to Google Chrome Data…** — shown only while macOS blocks access; explains the steps and opens Privacy & Security.
+- **Set Up Chrome Extension…** — guides loading the extension in each profile.
+- **Check for Updates…** — see [Updates](docs/updates.md).
+- **Hide Menu Bar Icon…** — routing keeps working. Open Profile Link Router from Applications to show the icon again.
+- **Troubleshooting** — repair the browser connection, show the extension folder, or open Privacy & Security.
+- **About Profile Link Router** and **Quit Profile Link Router** (⌘Q).
 
 The app writes only:
 
-- `~/Library/Application Support/Profile Traffic Control/config.json`
-- `~/Library/Application Support/Profile Traffic Control/extension/` (managed extension files)
-- `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/dev.profiletrafficcontrol.nativehost.json`
+- `~/Library/Application Support/Profile Link Router/config.json`
+- `~/Library/Application Support/Profile Link Router/extension/` (managed extension files)
+- `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.weierz.profilelinkrouter.json`
 
 Windows registers the manifest under the current user's Chrome `NativeMessagingHosts` registry key. Linux installs the manifest under the current user's Google Chrome configuration directory.
+
+## Upgrading from Profile Traffic Control
+
+The app was renamed, which also changed its bundle identifier, native host name (`com.weierz.profilelinkrouter`), and folders. To upgrade:
+
+1. Install `Profile Link Router.app` and open it once. It imports your rules and profile switches from the old `Profile Traffic Control/config.json` (the old file is left untouched) and removes the old native host registration.
+2. In every participating profile, remove the old unpacked extension, then **Load unpacked** from `~/Library/Application Support/Profile Link Router/extension`. The extension ID does not change.
+3. macOS treats the renamed app as a new app: [grant it Chrome data access again](docs/permissions.md), and select it as the default browser again if you used that.
+4. Delete `Profile Traffic Control.app`.
 
 ## Install the extension
 
@@ -69,13 +92,13 @@ Repeat in every Chrome profile that participates in routing:
 
 1. Choose **Set Up Chrome Extension…** from the app menu. It prepares the current bundled files, opens their folder, and opens Chrome’s extension settings.
 2. In each participating Chrome profile, open `chrome://extensions` and enable **Developer mode**.
-3. Click **Load unpacked** and select `~/Library/Application Support/Profile Traffic Control/extension`. For development, `dist/extension` remains available.
-4. Pin Profile Traffic Control. Clicking its icon opens the Rules page directly.
+3. Click **Load unpacked** and select `~/Library/Application Support/Profile Link Router/extension`. For development, `dist/extension` remains available.
+4. Pin Profile Link Router. Clicking its icon opens the Rules page directly.
 5. The extension identifies the current profile automatically. No manual profile selection is needed. If several profiles are signed out or share the same account, Chrome cannot uniquely identify them; routing pauses until a unique identity is available.
 
-**Repair Chrome Connection** only repairs the native helper registration. It reports success or failure in the menu; it does not install the extension in Chrome.
+**Troubleshooting → Repair Browser Connection** only repairs the native helper registration; it does not install the extension in Chrome.
 
-After updating the app, reopen it, then click **Reload** for the extension in every participating profile. Refresh existing web pages to update their content scripts. App packaging always rebuilds and bundles the extension, including when using `build:native`.
+When the app updates itself, each participating profile reloads the extension automatically within a minute. After installing a build by hand, reopen the app; the extension reloads on its own when the app's version is newer. Refresh existing web pages to update their content scripts. App packaging always rebuilds and bundles the extension, including when using `build:native`.
 
 The extension ID is stabilized as `mfkmhfnhilbgkpjjahamepgciodlagin`, matching the native host manifest.
 
@@ -95,9 +118,9 @@ The master switch takes precedence: when it is off, all profile switches show of
 - Rules are evaluated top to bottom; the first enabled match wins.
 - Rules targeting a removed profile remain visible as **Profile unavailable** and are skipped while the destination is missing. Other rules can still be edited and saved. Reassigning the destination restores the rule’s saved enabled state.
 - Address-bar entries, bookmarks, and matching top-level navigations can route across profiles.
-- On macOS, links from other apps follow the same rules when Profile Traffic Control is the
+- On macOS, links from other apps follow the same rules when Profile Link Router is the
   selected default browser. Unmatched links open normally in Chrome.
-- Local files handed to Profile Traffic Control by macOS open normally in Chrome and do not
+- Local files handed to Profile Link Router by macOS open normally in Chrome and do not
   participate in profile routing rules.
 - A URL already targeting the current Chrome profile opens normally.
 - Current-tab cross-profile routing closes the source first and then opens the destination. If it was the profile's last tab, a replacement New Tab preserves the window.
@@ -126,7 +149,7 @@ bun run test:rust        # run Rust workspace tests
 
 ## Limitations
 
-- External-app routing currently requires macOS and Profile Traffic Control as the default browser.
+- External-app routing currently requires macOS and Profile Link Router as the default browser.
 - Each participating source profile must have the extension installed and be automatically identifiable.
 - Cross-profile openings may focus the destination even when the gesture requested a background tab.
 - Address-bar routing may briefly display the extension handoff page.

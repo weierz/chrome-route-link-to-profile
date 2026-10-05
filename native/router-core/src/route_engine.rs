@@ -15,7 +15,7 @@ pub struct RouteEngine {
 impl RouteEngine {
     pub fn new(paths: AppPaths) -> Self {
         Self {
-            config_store: ConfigStore::new(paths.config_path.clone()),
+            config_store: ConfigStore::for_app(&paths),
             profile_discovery: ProfileDiscovery::new(paths.clone()),
             chrome_launcher: ChromeLauncher::new(paths),
         }

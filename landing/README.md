@@ -1,4 +1,4 @@
-# Profile Traffic Control landing page
+# Profile Link Router landing page
 
 A standalone, responsive marketing page with an interactive routing demonstration, setup instructions, and FAQ. It does not access or modify the installed extension, routing rules, or Chrome profiles.
 

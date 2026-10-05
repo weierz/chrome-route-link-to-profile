@@ -34,7 +34,8 @@ export interface NativeRequest {
     | "identifyProfile"
     | "routeUrl"
     | "saveConfig"
-    | "setProfileRouting";
+    | "setProfileRouting"
+    | "openPrivacySettings";
   profileDirectory?: string;
   enabled?: boolean;
   onlyIfUnset?: boolean;
@@ -49,6 +50,7 @@ export interface NativeRequest {
 export interface NativeResponse {
   ok: boolean;
   error?: string;
+  errorCode?: string;
   profiles?: ChromeProfile[];
   snapshot?: RuleSnapshot;
   routed?: boolean;
@@ -64,6 +66,8 @@ export interface ExtensionStatus {
   profileRoutingEnabled: boolean;
   connected: boolean;
   lastError: string | null;
+  // "browserAccessDenied" when an OS privacy permission blocks reading browser profiles.
+  lastErrorCode: string | null;
   lastSyncAt: number | null;
   profileBinding: string | null;
   profiles: ChromeProfile[];
@@ -74,6 +78,7 @@ export interface ExtensionStatus {
 export type RuntimeMessage =
   | { type: "GET_STATUS" }
   | { type: "REFRESH" }
+  | { type: "OPEN_PRIVACY_SETTINGS" }
   | { type: "SET_PROFILE_ROUTING"; enabled: boolean; profileDirectory?: string }
   | { type: "SAVE_CONFIG"; config: RouterConfig }
   | { type: "ROUTE_NAVIGATION"; url: string }

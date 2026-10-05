@@ -102,6 +102,9 @@ pub struct NativeResponse {
     pub ok: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// A stable identifier for errors the extension can help the user resolve.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error_code: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub profiles: Option<Vec<ChromeProfile>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -123,6 +126,7 @@ impl NativeResponse {
         Self {
             ok: true,
             error: None,
+            error_code: None,
             profiles: None,
             snapshot: None,
             routed: None,

@@ -2,8 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { Window } from "happy-dom";
 import type { ExtensionStatus, RouterConfig } from "../src/shared/types";
 
-async function setup(missingProfile = false) {
-  const window = new Window({ settings: { disableCSSFileLoading: true, disableJavaScriptFileLoading: true } });
+async function setup(missingProfile = false, overrides: Partial<ExtensionStatus> = {}, userAgent?: string) {
+  const window = new Window({
+    settings: { disableCSSFileLoading: true, disableJavaScriptFileLoading: true, ...(userAgent ? { navigator: { userAgent } } : {}) },
+  });
   const html = await Bun.file(new URL("../options.html", import.meta.url)).text();
   window.document.write(html.replace(/<script[^>]*><\/script>/g, ""));
   const style = window.document.createElement("style");
@@ -11,12 +13,14 @@ async function setup(missingProfile = false) {
   window.document.head.append(style);
   await window.happyDOM.waitUntilComplete();
   const status: ExtensionStatus = {
-    connected: true, profileRoutingEnabled: true, lastError: null, lastSyncAt: 1,
+    connected: true, profileRoutingEnabled: true, lastError: null, lastErrorCode: null, lastSyncAt: 1,
     profileBinding: "Default", profiles: [{ directory: "Default", displayName: "Personal" }, { directory: "Profile 1", displayName: "Work" }], extensionId: "test",
     snapshot: { schemaVersion: 1, revision: 1, enabled: true, rules: [
       { id: "one", name: "", enabled: true, matchType: "contains", pattern: "example.com", targetProfileDirectory: "Default" },
     ] },
   };
+  Object.assign(status, overrides);
+  const opened: string[] = [];
   if (missingProfile) status.snapshot!.rules.push({ id: "missing", name: "", enabled: true,
     matchType: "contains", pattern: "missing.example", targetProfileDirectory: "Deleted" });
   let finish!: () => void;
@@ -24,6 +28,7 @@ async function setup(missingProfile = false) {
   const writes: RouterConfig[] = [];
   const profileWrites: { directory: string; enabled: boolean }[] = [];
   Object.assign(window, { structuredClone, chrome: { runtime: { sendMessage: async (message: { type: string; config: RouterConfig; enabled: boolean; profileDirectory: string }) => {
+    if (message.type === "OPEN_PRIVACY_SETTINGS") { opened.push(message.type); return { ok: true }; }
     if (message.type === "SET_PROFILE_ROUTING") {
       profileWrites.push({ directory: message.profileDirectory, enabled: message.enabled });
       status.snapshot!.profileRouting = { ...status.snapshot!.profileRouting, [message.profileDirectory]: message.enabled };
@@ -42,7 +47,7 @@ async function setup(missingProfile = false) {
   window.document.dispatchEvent(new window.Event("DOMContentLoaded"));
   const flush = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); };
   await flush();
-  return { window, writes, profileWrites, flush, finish: () => finish(), fail: () => { rejectSave = true; } };
+  return { window, writes, profileWrites, opened, flush, finish: () => finish(), fail: () => { rejectSave = true; } };
 }
 
 describe("quiet autosave", () => {
@@ -201,4 +206,40 @@ test("an unavailable destination stays inactive without blocking unrelated saves
     expect(missing.disabled).toBe(false);
     expect(missing.checked).toBe(true);
   } finally { await ui.window.happyDOM.close(); }
+});
+
+describe("browser data permission", () => {
+  const denied: Partial<ExtensionStatus> = {
+    connected: false,
+    snapshot: null,
+    lastError: "macOS is blocking access to Google Chrome data. Go to \uf8ff → System Settings → Privacy & Security → Files & Folders → Profile Link Router, then turn on Google Chrome.",
+    lastErrorCode: "browserAccessDenied",
+  };
+  const mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
+
+  test("macOS shows the exact settings path with a button that opens Privacy & Security", async () => {
+    const ui = await setup(false, denied, mac);
+    try {
+      const doc = ui.window.document;
+      expect(doc.getElementById("connection-title")!.hasAttribute("hidden")).toBe(false);
+      expect(doc.getElementById("connection-message")!.textContent).toContain("Files & Folders → Profile Link Router");
+      const button = doc.getElementById("privacy-button") as unknown as HTMLButtonElement;
+      expect(button.hasAttribute("hidden")).toBe(false);
+      button.dispatchEvent(new ui.window.Event("click") as unknown as Event);
+      await ui.flush();
+      expect(ui.opened).toEqual(["OPEN_PRIVACY_SETTINGS"]);
+    } finally { await ui.window.happyDOM.close(); }
+  });
+
+  test("other errors and other systems show only the message", async () => {
+    for (const [overrides, agent] of [[{ ...denied, lastErrorCode: null }, mac], [denied, undefined]] as const) {
+      const ui = await setup(false, overrides, agent);
+      try {
+        const doc = ui.window.document;
+        expect(doc.getElementById("connection-notice")!.hasAttribute("hidden")).toBe(false);
+        expect(doc.getElementById("privacy-button")!.hasAttribute("hidden")).toBe(true);
+        expect(doc.getElementById("connection-title")!.hasAttribute("hidden")).toBe(true);
+      } finally { await ui.window.happyDOM.close(); }
+    }
+  });
 });

@@ -1,24 +1,32 @@
 [package]
-name = "profile-traffic-control-tray"
+name = "profile-link-router-tray"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [[bin]]
-name = "ProfileTrafficControl"
+name = "ProfileLinkRouter"
 path = "src/main.rs"
 
 [dependencies]
 anyhow.workspace = true
+base64 = "0.22"
+ed25519-dalek = "2.1"
 image.workspace = true
-profile-traffic-control-core = { path = "../router-core" }
+profile-link-router-core = { path = "../router-core" }
+serde.workspace = true
+serde_json.workspace = true
 tray-icon.workspace = true
 url.workspace = true
 winit.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2 = "0.5.2"
-objc2-foundation = { version = "0.2.2", features = ["NSArray", "NSString", "NSURL"] }
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAlert", "NSApplication", "NSButton", "NSControl", "NSResponder", "NSView"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSDictionary", "NSNotification", "NSString", "NSURL", "NSValue"] }

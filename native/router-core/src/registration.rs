@@ -1,4 +1,4 @@
-use crate::{AppPaths, EXTENSION_ORIGIN, NATIVE_HOST_NAME};
+use crate::{AppPaths, EXTENSION_ORIGIN, LEGACY_NATIVE_HOST_NAME, NATIVE_HOST_NAME};
 use anyhow::{bail, Context, Result};
 use serde::Serialize;
 use std::{
@@ -23,7 +23,7 @@ pub fn bundled_native_host_path(current_executable: &Path) -> Result<PathBuf> {
             .parent()
             .and_then(Path::parent)
             .context("The menu-bar app is not inside a macOS app bundle.")?;
-        return Ok(contents.join("Helpers/ProfileTrafficControlNativeHost"));
+        return Ok(contents.join("Helpers/ProfileLinkRouterNativeHost"));
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -31,9 +31,9 @@ pub fn bundled_native_host_path(current_executable: &Path) -> Result<PathBuf> {
             .parent()
             .context("The application path has no parent directory.")?;
         let filename = if cfg!(windows) {
-            "ProfileTrafficControlNativeHost.exe"
+            "ProfileLinkRouterNativeHost.exe"
         } else {
-            "ProfileTrafficControlNativeHost"
+            "ProfileLinkRouterNativeHost"
         };
         Ok(parent.join(filename))
     }
@@ -49,7 +49,7 @@ pub fn install_native_host(paths: &AppPaths, helper_path: &Path) -> Result<()> {
     let path_string = absolute.to_string_lossy();
     let manifest = NativeHostManifest {
         name: NATIVE_HOST_NAME,
-        description: "Routes Chrome links through Profile Traffic Control",
+        description: "Routes Chrome links through Profile Link Router",
         path: &path_string,
         host_type: "stdio",
         allowed_origins: [EXTENSION_ORIGIN],
@@ -66,7 +66,35 @@ pub fn install_native_host(paths: &AppPaths, helper_path: &Path) -> Result<()> {
     #[cfg(windows)]
     install_windows_registry(&paths.native_host_manifest_path)?;
 
-    Ok(())
+    remove_legacy_registration(paths)
+}
+
+#[cfg(windows)]
+fn remove_legacy_registration(_paths: &AppPaths) -> Result<()> {
+    use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+    let key_path = format!(
+        r"Software\Google\Chrome\NativeMessagingHosts\{}",
+        LEGACY_NATIVE_HOST_NAME
+    );
+    match RegKey::predef(HKEY_CURRENT_USER).delete_subkey_all(key_path) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            Err(error).context("Could not remove the legacy native host registration.")
+        }
+        _ => Ok(()),
+    }
+}
+
+#[cfg(not(windows))]
+fn remove_legacy_registration(paths: &AppPaths) -> Result<()> {
+    let legacy = paths
+        .native_host_manifest_path
+        .with_file_name(format!("{LEGACY_NATIVE_HOST_NAME}.json"));
+    match fs::remove_file(legacy) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            Err(error).context("Could not remove the legacy native host manifest.")
+        }
+        _ => Ok(()),
+    }
 }
 
 #[cfg(windows)]
@@ -89,7 +117,7 @@ mod tests {
     #[test]
     fn writes_a_manifest_for_the_exact_helper() {
         let directory = tempfile::tempdir().unwrap();
-        let helper = directory.path().join("ProfileTrafficControlNativeHost");
+        let helper = directory.path().join("ProfileLinkRouterNativeHost");
         fs::write(&helper, b"helper").unwrap();
         let paths = AppPaths {
             support_directory: directory.path().join("support"),
@@ -99,7 +127,13 @@ mod tests {
             native_host_manifest_path: directory.path().join("native/manifest.json"),
             chrome_executable_path: directory.path().join("chrome-bin"),
         };
+        let legacy = directory
+            .path()
+            .join(format!("native/{LEGACY_NATIVE_HOST_NAME}.json"));
+        fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+        fs::write(&legacy, b"{}").unwrap();
         install_native_host(&paths, &helper).unwrap();
+        assert!(!legacy.exists());
         let manifest: serde_json::Value =
             serde_json::from_slice(&fs::read(&paths.native_host_manifest_path).unwrap()).unwrap();
         assert_eq!(manifest["name"], NATIVE_HOST_NAME);

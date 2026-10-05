@@ -1,4 +1,3 @@
-use crate::APP_NAME;
 use anyhow::{anyhow, Result};
 use std::path::PathBuf;
 
@@ -14,6 +13,8 @@ pub struct AppPaths {
 
 impl AppPaths {
     pub fn live() -> Result<Self> {
+        // Windows locates everything through its known folders instead.
+        #[cfg_attr(windows, allow(unused_variables))]
         let home =
             dirs::home_dir().ok_or_else(|| anyhow!("Could not locate the user home directory."))?;
 
@@ -27,9 +28,12 @@ impl AppPaths {
             let application_support = home.join("Library/Application Support");
             let chrome = application_support.join("Google/Chrome");
             (
-                application_support.join(APP_NAME),
+                application_support.join(crate::APP_NAME),
                 chrome.clone(),
-                chrome.join("NativeMessagingHosts/dev.profiletrafficcontrol.nativehost.json"),
+                chrome.join(format!(
+                    "NativeMessagingHosts/{}.json",
+                    crate::NATIVE_HOST_NAME
+                )),
                 PathBuf::from("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
             )
         };
@@ -43,7 +47,7 @@ impl AppPaths {
         ) = {
             let local_data = dirs::data_local_dir()
                 .ok_or_else(|| anyhow!("Could not locate local application data."))?;
-            let support = local_data.join(APP_NAME);
+            let support = local_data.join(crate::APP_NAME);
             let chrome = local_data.join("Google/Chrome/User Data");
             let executable = chrome_windows_executable(&local_data)?;
             (
@@ -65,11 +69,12 @@ impl AppPaths {
                 .ok_or_else(|| anyhow!("Could not locate the configuration directory."))?;
             let data = dirs::data_local_dir().unwrap_or_else(|| home.join(".local/share"));
             (
-                data.join("profile-traffic-control"),
+                data.join("profile-link-router"),
                 config.join("google-chrome"),
-                config.join(
-                    "google-chrome/NativeMessagingHosts/dev.profiletrafficcontrol.nativehost.json",
-                ),
+                config.join(format!(
+                    "google-chrome/NativeMessagingHosts/{}.json",
+                    crate::NATIVE_HOST_NAME
+                )),
                 chrome_linux_executable()?,
             )
         };
@@ -82,6 +87,19 @@ impl AppPaths {
             native_host_manifest_path,
             chrome_executable_path,
         })
+    }
+}
+
+impl AppPaths {
+    // Where the app kept its configuration when it was named Profile Traffic Control.
+    pub fn legacy_config_path(&self) -> PathBuf {
+        #[cfg(all(unix, not(target_os = "macos")))]
+        let directory = "profile-traffic-control";
+        #[cfg(not(all(unix, not(target_os = "macos"))))]
+        let directory = "Profile Traffic Control";
+        self.support_directory
+            .with_file_name(directory)
+            .join("config.json")
     }
 }
 
