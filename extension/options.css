@@ -208,8 +208,6 @@ main.wrap { padding-block: 28px 96px; }
 .menu-item[aria-selected="true"] .menu-label { font-weight: 550; }
 .menu-item .dot { grid-column: 2; }
 .menu-item:not(:has(.dot)) .menu-label { grid-column: 2 / -1; }
-.menu-hint { grid-column: 2 / -1; color: var(--secondary); font-size: 12px; }
-.menu-item:not(:has(.dot)) .menu-hint { grid-column: 2 / -1; }
 
 /* Undo */
 .toast { position: fixed; z-index: 10; inset-inline-start: 50%; bottom: 24px; display: flex; align-items: center; gap: 12px; max-width: calc(100% - 32px); padding: 6px 6px 6px 14px; border-radius: 8px; background: var(--toast); color: var(--toast-text); box-shadow: 0 8px 24px rgb(0 0 0 / .2); transform: translateX(-50%); }

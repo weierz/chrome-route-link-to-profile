@@ -68,7 +68,7 @@
 
           <form id="rule-form" class="composer" aria-label="New rule" hidden>
             <span id="rule-number" class="rule-number" aria-hidden="true"></span>
-            <select id="rule-match-type" class="select tag-select" name="matchType" aria-label="Match type"><option value="contains" title="Text anywhere in the URL">contains</option><option value="equals" title="The whole URL, exactly">exact</option></select>
+            <select id="rule-match-type" class="select tag-select" name="matchType" aria-label="Match type"><option value="contains">contains</option><option value="equals">exact</option></select>
             <input id="rule-pattern" class="field mono" name="pattern" type="text" placeholder="example.com" required autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="URL pattern" aria-describedby="pattern-help">
             <span id="rule-destination" class="destination"><span class="dot" aria-hidden="true"></span><select id="rule-target" class="select" name="target" required aria-label="Opens in"></select></span>
             <p id="pattern-help" class="composer-help"></p>
@@ -93,7 +93,7 @@
     <template id="rule-template">
       <li class="rule-row">
         <button class="handle" type="button"><span class="rule-number"></span><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
-        <select class="select tag-select rule-mode"><option value="contains" title="Text anywhere in the URL">contains</option><option value="equals" title="The whole URL, exactly">exact</option></select>
+        <select class="select tag-select rule-mode"><option value="contains">contains</option><option value="equals">exact</option></select>
         <input class="field mono rule-pattern" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
         <span class="destination"><span class="dot" aria-hidden="true"></span><select class="select rule-target"></select></span>
         <input class="switch rule-toggle" type="checkbox" role="switch">

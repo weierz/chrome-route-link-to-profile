@@ -601,7 +601,6 @@ function openMenu(select: HTMLSelectElement): void {
       button.append(dot);
     }
     button.append(textNode("span", "menu-label", item.textContent ?? ""));
-    if (item.title) button.append(textNode("span", "menu-hint", item.title));
     button.addEventListener("click", () => {
       closeMenu();
       if (select.value === item.value) return;
