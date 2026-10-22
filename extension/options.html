@@ -69,9 +69,9 @@
           <form id="rule-form" class="composer" aria-label="New rule" hidden>
             <span id="rule-number" class="rule-number" aria-hidden="true"></span>
             <select id="rule-match-type" class="select tag-select" name="matchType" aria-label="Match type"><option value="contains">contains</option><option value="equals">exact</option></select>
-            <input id="rule-pattern" class="field mono" name="pattern" type="text" placeholder="example.com" required autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="URL pattern" aria-describedby="pattern-help">
+            <input id="rule-pattern" class="field mono" name="pattern" type="text" placeholder="example.com" required autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="URL pattern">
             <span id="rule-destination" class="destination"><span class="dot" aria-hidden="true"></span><select id="rule-target" class="select" name="target" required aria-label="Opens in"></select></span>
-            <p class="composer-help"><span id="pattern-help"></span> <button id="suggestion-toggle" class="text-button" type="button" hidden></button></p>
+            <div id="rule-suggestions" class="suggestions" role="radiogroup" aria-label="Suggested patterns" hidden></div>
             <span class="composer-actions">
               <button id="cancel-rule-button" class="button" type="button">Cancel</button>
               <button id="apply-rule-button" class="button primary" type="submit">Add rule</button>

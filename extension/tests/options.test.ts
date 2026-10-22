@@ -304,24 +304,28 @@ describe("browser data permission", () => {
 });
 
 describe("toolbar site suggestion", () => {
-  test("opens the composer with the domain, www removed, and can switch to the full URL", async () => {
+  test("opens the composer with the domain, www removed, and offers the full URL as a chip", async () => {
     const ui = await setup(false, {}, undefined, { ruleSuggestion: { url: "https://www.notion.so/team/page?x=1#top", at: 1 } });
     try {
       const { document } = ui.window;
       const form = document.getElementById("rule-form") as unknown as HTMLFormElement;
       const pattern = document.getElementById("rule-pattern") as unknown as HTMLInputElement;
       const mode = document.getElementById("rule-match-type") as unknown as HTMLSelectElement;
-      const toggle = document.getElementById("suggestion-toggle") as unknown as HTMLButtonElement;
+      const chips = () => [...document.querySelectorAll("#rule-suggestions .suggestion")] as unknown as HTMLButtonElement[];
+      const checked = () => chips().map((chip) => chip.getAttribute("aria-checked"));
       expect(form.hidden).toBe(false);
       expect(pattern.value).toBe("notion.so");
       expect(mode.value).toBe("contains");
       expect(ui.session.ruleSuggestion).toBeUndefined();
-      expect(toggle.hidden).toBe(false);
-      toggle.click();
+      expect(document.querySelector(".composer-help")).toBeNull();
+      expect(chips().map((chip) => chip.textContent)).toEqual(["notion.so", "/team/page"]);
+      expect(chips()[1].title).toBe("https://www.notion.so/team/page");
+      expect(checked()).toEqual(["true", "false"]);
+      chips()[1].click();
       expect(pattern.value).toBe("https://www.notion.so/team/page");
       expect(mode.value).toBe("equals");
-      expect(toggle.textContent).toBe("Use domain");
-      toggle.click();
+      expect(checked()).toEqual(["false", "true"]);
+      chips()[0].click();
       expect(pattern.value).toBe("notion.so");
       (document.getElementById("apply-rule-button") as unknown as HTMLButtonElement).click();
       await ui.flush();
@@ -352,9 +356,20 @@ describe("toolbar site suggestion", () => {
       expect(pattern.value).toBe("localhost:3000");
       pattern.value = "my-draft";
       pattern.dispatchEvent(new ui.window.Event("input") as unknown as Event);
-      expect((document.getElementById("suggestion-toggle") as unknown as HTMLButtonElement).hidden).toBe(true);
+      expect([...document.querySelectorAll(".suggestion")].map((chip) => chip.getAttribute("aria-checked"))).toEqual(["false", "false"]);
       await ui.suggest("https://github.com/");
       expect(pattern.value).toBe("my-draft");
+    } finally {
+      await ui.window.happyDOM.close();
+    }
+  });
+
+  test("a home page suggests only its domain, without chips", async () => {
+    const ui = await setup(false, {}, undefined, { ruleSuggestion: { url: "https://www.github.com/", at: 1 } });
+    try {
+      const { document } = ui.window;
+      expect((document.getElementById("rule-pattern") as unknown as HTMLInputElement).value).toBe("github.com");
+      expect((document.getElementById("rule-suggestions") as unknown as HTMLElement).hidden).toBe(true);
     } finally {
       await ui.window.happyDOM.close();
     }

@@ -185,15 +185,19 @@ main.wrap { padding-block: 28px 96px; }
 .table-message { padding: 18px 16px; border-bottom: 1px solid var(--line); color: var(--secondary); text-align: center; }
 .table-message strong { color: var(--text); font-weight: 600; }
 
-.composer { grid-template-areas: "number mode pattern destination . ." ". help help actions actions actions"; row-gap: 8px; padding-block: 10px; border-bottom: 1px solid var(--line); background: var(--subtle); }
+.composer { grid-template-areas: "number mode pattern destination . ." ". . suggestions actions actions actions"; row-gap: 8px; padding-block: 10px; border-bottom: 1px solid var(--line); background: var(--subtle); }
 .composer .rule-number { grid-area: number; color: var(--accent-text); font-weight: 600; text-align: center; }
 .composer .tag-select { grid-area: mode; }
 .composer .field { grid-area: pattern; border-color: var(--line-strong); background: var(--bg); }
 .composer .destination { grid-area: destination; }
 .composer .destination .select { border-color: var(--line-strong); background-color: var(--bg); }
-.composer-help { grid-area: help; padding-inline-start: 2px; color: var(--secondary); font-size: 12px; }
-.text-button { padding: 0; border: 0; background: transparent; color: var(--accent-text); font: inherit; font-weight: 550; }
-.text-button:hover { text-decoration: underline; }
+.suggestions { grid-area: suggestions; display: flex; gap: 6px; min-width: 0; }
+.suggestion { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; height: 24px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--bg); color: var(--secondary); }
+.suggestion span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; }
+.suggestion svg { display: none; width: 12px; height: 12px; stroke-width: 2.2; }
+.suggestion:hover { border-color: var(--accent); color: var(--text); }
+.suggestion[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
+.suggestion[aria-checked="true"] svg { display: block; }
 .rule-row.suggested { animation: suggested 2.4s ease-out; }
 @keyframes suggested { 0%, 40% { background: var(--accent-soft); box-shadow: inset 2px 0 var(--accent); } }
 .composer-actions { grid-area: actions; display: flex; justify-content: flex-end; gap: 6px; }
@@ -242,7 +246,7 @@ body[aria-busy="true"] select:disabled { opacity: 1; }
   .rule-row .destination { grid-area: destination; }
   .rule-toggle { grid-area: toggle; }
   .rule-delete { grid-area: delete; opacity: 1; }
-  .composer { grid-template-columns: 32px auto minmax(0, 1fr); grid-template-areas: "number pattern pattern" ". mode destination" ". help help" ". actions actions"; }
+  .composer { grid-template-columns: 32px auto minmax(0, 1fr); grid-template-areas: "number pattern pattern" ". mode destination" ". suggestions suggestions" ". actions actions"; }
   .notice { flex-wrap: wrap; }
   .notice-actions { width: 100%; padding-inline-start: 26px; }
 }

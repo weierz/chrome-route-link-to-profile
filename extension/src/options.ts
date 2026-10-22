@@ -355,12 +355,9 @@ function editorValues(): string {
   return JSON.stringify([...new FormData(element<HTMLFormElement>("rule-form")).entries()]);
 }
 
-function updatePatternHelp(): void {
+function updatePatternMode(): void {
   element<HTMLInputElement>("rule-pattern").setCustomValidity("");
   const exact = element<HTMLSelectElement>("rule-match-type").value === "equals";
-  element<HTMLElement>("pattern-help").textContent = exact
-    ? "Use the full URL, including https://. The whole URL must match."
-    : "Matches this text anywhere in the URL, such as example.com or example.com/team.";
   element<HTMLInputElement>("rule-pattern").placeholder = exact ? "https://example.com/" : "example.com";
   element<HTMLFormElement>("rule-form").dataset.mode = exact ? "equals" : "contains";
 }
@@ -378,8 +375,8 @@ function openEditor(opener: HTMLElement): void {
     target.setCustomValidity("");
     paintProfile(element<HTMLElement>("rule-destination"), target.value);
     suggestion = null;
-    element<HTMLButtonElement>("suggestion-toggle").hidden = true;
-    updatePatternHelp();
+    element<HTMLElement>("rule-suggestions").hidden = true;
+    updatePatternMode();
     editorSnapshot = editorValues();
     editorOpener = opener;
     form.hidden = false;
@@ -422,15 +419,39 @@ function applyEditor(event: SubmitEvent): void {
   markDirty();
 }
 
-function showSuggestion(fullURL: boolean): void {
-  if (!suggestion) return;
-  element<HTMLSelectElement>("rule-match-type").value = fullURL ? "equals" : "contains";
-  element<HTMLInputElement>("rule-pattern").value = fullURL ? suggestion.fullURL : suggestion.domain;
-  const toggle = element<HTMLButtonElement>("suggestion-toggle");
-  toggle.textContent = fullURL ? "Use domain" : "Use full URL";
-  toggle.dataset.fullUrl = String(fullURL);
-  toggle.hidden = false;
-  updatePatternHelp();
+// The site's domain and this page's path as chips; the chip matching the field is checked.
+function renderSuggestions(): void {
+  const group = element<HTMLElement>("rule-suggestions");
+  const path = suggestion ? new URL(suggestion.fullURL).pathname : "/";
+  group.hidden = path === "/";
+  if (!suggestion || path === "/") return;
+  const pattern = element<HTMLInputElement>("rule-pattern");
+  const mode = element<HTMLSelectElement>("rule-match-type");
+  const choices = [
+    { value: suggestion.domain, label: suggestion.domain, matchType: "contains" },
+    { value: suggestion.fullURL, label: path, matchType: "equals" },
+  ];
+  group.replaceChildren(...choices.map((choice) => {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "suggestion mono";
+    chip.title = choice.value;
+    chip.setAttribute("role", "radio");
+    chip.setAttribute("aria-checked", String(pattern.value.trim() === choice.value && mode.value === choice.matchType));
+    chip.innerHTML = '<svg aria-hidden="true"><use href="#i-check"/></svg>';
+    // Long page URLs clip at the start so the path stays visible.
+    const label = document.createElement("span");
+    label.append(textNode("bdi", "", choice.label));
+    chip.append(label);
+    chip.addEventListener("click", () => {
+      mode.value = choice.matchType;
+      pattern.value = choice.value;
+      updatePatternMode();
+      renderSuggestions();
+      pattern.focus();
+    });
+    return chip;
+  }));
 }
 
 function highlightRule(id: string): void {
@@ -458,9 +479,13 @@ function suggestRule(next: RuleSuggestion): void {
   openEditor(element<HTMLButtonElement>("add-rule-button"));
   if (form.hidden) return;
   suggestion = next;
-  showSuggestion(false);
+  element<HTMLSelectElement>("rule-match-type").value = "contains";
+  const pattern = element<HTMLInputElement>("rule-pattern");
+  pattern.value = next.domain;
+  updatePatternMode();
+  renderSuggestions();
   editorSnapshot = editorValues();
-  element<HTMLInputElement>("rule-pattern").select();
+  pattern.setSelectionRange(pattern.value.length, pattern.value.length);
 }
 
 async function applyStoredSuggestion(): Promise<void> {
@@ -760,14 +785,13 @@ document.addEventListener("DOMContentLoaded", () => {
   undoFooter.addEventListener("mouseleave", () => holdUndo(undoFooter.contains(document.activeElement)));
   undoFooter.addEventListener("focusin", () => holdUndo(true));
   undoFooter.addEventListener("focusout", (event) => holdUndo(undoFooter.contains(event.relatedTarget as Node | null)));
-  element<HTMLSelectElement>("rule-match-type").addEventListener("change", updatePatternHelp);
+  element<HTMLSelectElement>("rule-match-type").addEventListener("change", () => {
+    updatePatternMode();
+    renderSuggestions();
+  });
   element<HTMLInputElement>("rule-pattern").addEventListener("input", (event) => {
     (event.currentTarget as HTMLInputElement).setCustomValidity("");
-    element<HTMLButtonElement>("suggestion-toggle").hidden = true;
-  });
-  element<HTMLButtonElement>("suggestion-toggle").addEventListener("click", (event) => {
-    showSuggestion((event.currentTarget as HTMLButtonElement).dataset.fullUrl !== "true");
-    element<HTMLInputElement>("rule-pattern").focus();
+    renderSuggestions();
   });
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === "session" && changes[RULE_SUGGESTION_KEY]?.newValue) void applyStoredSuggestion().catch(() => {});
