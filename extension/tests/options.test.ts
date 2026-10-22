@@ -100,7 +100,7 @@ describe("quiet autosave", () => {
 });
 
 
-test("current-profile control saves independently on the Rules page", async () => {
+test("current-profile control saves independently of shared rules", async () => {
   const ui = await setup();
   try {
     const toggle = ui.window.document.getElementById("profile-toggle-Default");
@@ -144,24 +144,70 @@ test("global pause shows the profile control off and resumes its saved preferenc
 });
 
 
-test("tabs preserve rule drafts and support keyboard navigation", async () => {
+test("rules render as an ordered table with profile colors", async () => {
   const ui = await setup();
   try {
     const doc = ui.window.document;
-    const rulesTab = doc.getElementById("rules-tab")!;
-    const profilesTab = doc.getElementById("profiles-tab")!;
-    expect(rulesTab).not.toBeNull();
-    expect(profilesTab).not.toBeNull();
-    const pattern = doc.getElementById("pattern-one") as unknown as HTMLInputElement;
-    pattern.value = "unfinished.example";
-    rulesTab.dispatchEvent(new ui.window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
-    expect(profilesTab.getAttribute("aria-selected")).toBe("true");
-    expect(doc.getElementById("rules-panel")!.hasAttribute("hidden")).toBe(true);
-    expect(doc.getElementById("profiles-panel")!.hasAttribute("hidden")).toBe(false);
-    profilesTab.dispatchEvent(new ui.window.KeyboardEvent("keydown", { key: "Home", bubbles: true }));
-    expect(rulesTab.getAttribute("aria-selected")).toBe("true");
-    expect(doc.getElementById("pattern-one") as unknown === pattern).toBe(true);
-    expect(pattern.value).toBe("unfinished.example");
+    expect(doc.querySelector("[role=tablist]")).toBeNull();
+    expect([...doc.querySelectorAll("#profiles-list .profile-row")].map((item) => item.getAttribute("data-color"))).toEqual(["0", "1"]);
+    expect(doc.querySelector(".rule-row .destination")!.getAttribute("data-color")).toBe("0");
+    expect(doc.getElementById("handle-one")!.textContent).toBe("1");
+    expect(doc.getElementById("rules-count")!.textContent).toBe("1");
+    expect(doc.getElementById("routing-title")!.textContent).toBe("Routing on");
+    expect(doc.getElementById("current-profile")!.textContent).toBe("This profile: Personal");
+  } finally { await ui.window.happyDOM.close(); }
+});
+
+test("arrow keys on a rule's handle reorder and save the rules", async () => {
+  const ui = await setup(true);
+  try {
+    const doc = ui.window.document;
+    doc.getElementById("handle-one")!.dispatchEvent(new ui.window.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    await ui.flush();
+    expect([...doc.querySelectorAll(".rule-row")].map((row) => row.getAttribute("data-id"))).toEqual(["missing", "one"]);
+    expect(ui.writes.at(-1)!.rules.map((rule) => rule.id)).toEqual(["missing", "one"]);
+    expect(doc.activeElement?.id).toBe("handle-one");
+    ui.finish(); await ui.flush();
+  } finally { await ui.window.happyDOM.close(); }
+});
+
+test("dropdowns open a styled menu that changes the underlying select", async () => {
+  const ui = await setup();
+  try {
+    const doc = ui.window.document;
+    const target = doc.getElementById("target-one") as unknown as HTMLSelectElement;
+    target.dispatchEvent(new ui.window.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }) as unknown as Event);
+    const menu = doc.getElementById("select-menu")!;
+    expect(menu.hasAttribute("hidden")).toBe(false);
+    const items = [...menu.querySelectorAll(".menu-item")];
+    expect(items.map((item) => item.textContent)).toEqual(["Personal", "Work"]);
+    expect(items[0].getAttribute("aria-selected")).toBe("true");
+    items[1].dispatchEvent(new ui.window.Event("click"));
+    await ui.flush();
+    expect(menu.hasAttribute("hidden")).toBe(true);
+    expect(target.value).toBe("Profile 1");
+    expect(ui.writes.at(-1)!.rules[0].targetProfileDirectory).toBe("Profile 1");
+    ui.finish(); await ui.flush();
+  } finally { await ui.window.happyDOM.close(); }
+});
+
+test("deleting a rule offers undo in a toast", async () => {
+  const ui = await setup();
+  try {
+    const doc = ui.window.document;
+    doc.querySelector(".rule-delete")!.dispatchEvent(new ui.window.Event("click"));
+    await ui.flush();
+    expect(doc.querySelector(".rule-row")).toBeNull();
+    expect(doc.getElementById("empty-state")!.hasAttribute("hidden")).toBe(false);
+    expect(doc.getElementById("undo-footer")!.hasAttribute("hidden")).toBe(false);
+    expect(doc.getElementById("undo-message")!.textContent).toContain("example.com");
+    ui.finish(); await ui.flush();
+    doc.getElementById("undo-delete")!.dispatchEvent(new ui.window.Event("click"));
+    await ui.flush();
+    expect(doc.getElementById("pattern-one")).not.toBeNull();
+    expect(doc.getElementById("undo-footer")!.hasAttribute("hidden")).toBe(true);
+    expect(ui.writes.at(-1)!.rules.map((rule) => rule.id)).toEqual(["one"]);
+    ui.finish(); await ui.flush();
   } finally { await ui.window.happyDOM.close(); }
 });
 

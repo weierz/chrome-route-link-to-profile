@@ -97,10 +97,10 @@ The extension ID is stabilized as `mfkmhfnhilbgkpjjahamepgciodlagin`, matching t
 
 ## Edit rules
 
-Click the extension icon to open the options page directly, with two tabs:
+Click the extension icon to open the options page directly:
 
-- **Rules**: shared routing rules, the **All rules** master switch, destinations, and per-rule switches.
-- **Profiles**: one routing switch per Chrome profile. **This profile** marks the current one.
+- The top bar holds the **Routing** master switch and a **Profiles** menu with one routing switch per Chrome profile. **This profile** marks the current one.
+- The rules table lists shared rules in matching order, each with its match type, URL pattern, destination profile, and switch. Drag a rule's handle, or focus its number and press the arrow keys, to reorder. **Add rule** adds a row at the bottom; deleted rules can be undone.
 
 Profile switches control routing **from** that profile, not whether it can receive links. Preferences are stored in the native layer's local JSON file, so any participating profile can manage them. Existing local pauses migrate without overriding a preference already saved centrally. Links from other apps still follow the shared rules.
 

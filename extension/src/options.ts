@@ -12,6 +12,7 @@ let saveUnverified = false;
 let saving = false;
 let connectionIssue: string | null = null;
 let browserAccessDenied = false;
+let loadFailed = false;
 let statusMessage = "";
 let editorSnapshot = "";
 
@@ -49,25 +50,31 @@ function renderNotice(): void {
   element<HTMLButtonElement>("privacy-button").hidden = !accessIssue;
 }
 
+function profileEnabled(directory: string): boolean {
+  return config?.profileRouting?.[directory] ?? (directory === currentProfile ? profileRoutingEnabled : true);
+}
+
 function updateControls(): void {
   const profilesLocked = !config?.enabled || isLocked() || isDirty();
   for (const input of document.querySelectorAll<HTMLInputElement>(".profile-toggle")) {
-    const directory = input.dataset.directory!;
-    input.checked = !!config?.enabled && (config.profileRouting?.[directory] ?? (directory === currentProfile ? profileRoutingEnabled : true));
+    input.checked = !!config?.enabled && profileEnabled(input.dataset.directory!);
     input.disabled = profilesLocked;
   }
   element<HTMLElement>("profiles-paused").hidden = !config || config.enabled;
+  const routed = config?.enabled ? profiles.filter((profile) => profileEnabled(profile.directory)).length : 0;
+  element<HTMLElement>("profiles-summary").textContent = `${routed}/${profiles.length}`;
   const editable = !!config && profiles.length > 0 && !isLocked();
-  for (const id of ["add-rule-button", "routing-enabled"]) {
+  for (const id of ["add-rule-button", "add-row-button", "routing-enabled"]) {
     element<HTMLButtonElement | HTMLInputElement>(id).disabled = !editable;
   }
   element<HTMLButtonElement>("retry-button").disabled = busy;
-  for (const control of document.querySelectorAll<HTMLInputElement | HTMLButtonElement | HTMLSelectElement>(".rule-controls input, .rule-edit, .rule-pattern, .rule-mode, .rule-destination select, #rule-form input, #rule-form select, #apply-rule-button")) {
-    control.disabled = !editable || (control.matches(".rule-controls input") && control.closest(".rule-row")?.getAttribute("data-missing") === "true");
+  for (const control of document.querySelectorAll<HTMLInputElement | HTMLButtonElement | HTMLSelectElement>(".rule-row input, .rule-row select, .rule-row button, #rule-form input, #rule-form select, #apply-rule-button")) {
+    control.disabled = !editable || (control.matches(".rule-toggle") && control.closest(".rule-row")?.getAttribute("data-missing") === "true");
   }
   element<HTMLButtonElement>("undo-delete").disabled = !editable;
-  document.querySelector("main")!.setAttribute("aria-busy", String(saving));
+  document.body.setAttribute("aria-busy", String(saving));
   element<HTMLElement>("undo-footer").hidden = !deletedRule;
+  renderRoutingState();
 }
 
 function markDirty(): void {
@@ -92,14 +99,14 @@ function profileOptions(): HTMLOptionElement[] {
   return profiles.map((profile) => option(profile.directory, profileLabel(profile)));
 }
 
-function switchInput(id: string, label: string): HTMLInputElement {
-  const input = document.createElement("input");
-  input.id = id;
-  input.type = "checkbox";
-  input.className = "switch";
-  input.setAttribute("role", "switch");
-  input.setAttribute("aria-label", label);
-  return input;
+function fromTemplate<T extends HTMLElement>(id: string): T {
+  return element<HTMLTemplateElement>(id).content.firstElementChild!.cloneNode(true) as T;
+}
+
+/** Colors `container` (and the dot inside it) by the profile's position in the list. */
+function paintProfile(container: HTMLElement, directory: string): void {
+  const index = profiles.findIndex((profile) => profile.directory === directory);
+  container.dataset.color = index < 0 ? "missing" : String(index % 8);
 }
 
 function textNode(tag: string, className: string, text: string): HTMLElement {
@@ -109,25 +116,68 @@ function textNode(tag: string, className: string, text: string): HTMLElement {
   return node;
 }
 
-function renderRule(rule: RouteRule): HTMLLIElement {
-  const row = document.createElement("li");
-  row.className = "rule-row";
+let draggedRuleId: string | null = null;
+
+function clearDropMarks(): void {
+  for (const row of document.querySelectorAll<HTMLElement>(".rule-row[data-drop]")) delete row.dataset.drop;
+}
+
+function renderRule(rule: RouteRule, index: number, rules: RouteRule[]): HTMLLIElement {
+  const row = fromTemplate<HTMLLIElement>("rule-template");
   const profile = profiles.find((item) => item.directory === rule.targetProfileDirectory);
+  row.dataset.id = rule.id;
+  row.dataset.mode = rule.matchType;
   row.dataset.missing = String(!profile);
   row.dataset.enabled = String(!!profile && rule.enabled);
 
-  const match = document.createElement("div");
-  match.className = "rule-match";
-  const details = document.createElement("div");
-  details.className = "rule-details";
+  // Reorder by dragging the handle, or with the arrow keys while it has focus.
+  const handle = row.querySelector<HTMLButtonElement>(".handle")!;
+  handle.id = `handle-${rule.id}`;
+  handle.querySelector(".rule-number")!.textContent = String(index + 1);
+  handle.setAttribute("aria-label", `Rule ${index + 1} of ${rules.length}, ${rule.pattern}. Use the up and down arrow keys to move it.`);
+  handle.addEventListener("keydown", (event) => {
+    const offset = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
+    if (!offset) return;
+    event.preventDefault();
+    moveRule(rule.id, index + offset);
+  });
+  handle.addEventListener("pointerdown", () => { row.draggable = !isLocked(); });
+  handle.addEventListener("pointerup", () => { row.draggable = false; });
+  row.addEventListener("dragstart", (event) => {
+    draggedRuleId = rule.id;
+    row.classList.add("dragging");
+    event.dataTransfer?.setData("text/plain", rule.pattern);
+    if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
+  });
+  row.addEventListener("dragend", () => {
+    draggedRuleId = null;
+    row.draggable = false;
+    row.classList.remove("dragging");
+    clearDropMarks();
+  });
+  row.addEventListener("dragover", (event) => {
+    if (!draggedRuleId || draggedRuleId === rule.id) return;
+    event.preventDefault();
+    const box = row.getBoundingClientRect();
+    const position = event.clientY < box.top + box.height / 2 ? "before" : "after";
+    if (row.dataset.drop === position) return;
+    clearDropMarks();
+    row.dataset.drop = position;
+  });
+  row.addEventListener("drop", (event) => {
+    event.preventDefault();
+    const id = draggedRuleId;
+    const after = row.dataset.drop === "after";
+    clearDropMarks();
+    const from = config?.rules.findIndex((item) => item.id === id) ?? -1;
+    if (!id || from < 0) return;
+    const to = index + (after ? 1 : 0);
+    moveRule(id, from < to ? to - 1 : to);
+  });
 
-  const pattern = document.createElement("input");
-  pattern.type = "text";
-  pattern.className = "rule-pattern";
+  const pattern = row.querySelector<HTMLInputElement>(".rule-pattern")!;
   pattern.id = `pattern-${rule.id}`;
   pattern.value = rule.pattern;
-  pattern.autocomplete = "off";
-  pattern.spellcheck = false;
   pattern.setAttribute("aria-label", `URL match for ${rule.pattern}`);
   const commitPattern = () => {
     if (isLocked()) return;
@@ -148,11 +198,9 @@ function renderRule(rule: RouteRule): HTMLLIElement {
     if (event.key === "Enter") { event.preventDefault(); pattern.blur(); }
     if (event.key === "Escape") { pattern.value = rule.pattern; pattern.blur(); }
   });
-  details.append(pattern);
-  const mode = document.createElement("select");
-  mode.className = "rule-mode";
+
+  const mode = row.querySelector<HTMLSelectElement>(".rule-mode")!;
   mode.setAttribute("aria-label", "Match type for " + rule.pattern);
-  mode.append(option("contains", "URL contains"), option("equals", "Exact URL"));
   mode.value = rule.matchType;
   mode.addEventListener("change", () => {
     if (isLocked()) return;
@@ -163,21 +211,24 @@ function renderRule(rule: RouteRule): HTMLLIElement {
       return;
     }
     rule.matchType = mode.value as RouteRule["matchType"];
+    row.dataset.mode = rule.matchType;
     markDirty();
   });
-  details.prepend(mode);
-  const edit = document.createElement("button");
-  edit.type = "button";
-  edit.className = "rule-edit";
-  edit.textContent = "×";
-  edit.title = "Delete rule";
-  edit.setAttribute("aria-label", "Delete rule for " + rule.pattern);
-  edit.addEventListener("click", () => deleteRule(rule.id));
-  match.append(details);
 
-  const destination = document.createElement("div");
-  destination.className = "rule-destination";
-  const target = document.createElement("select");
+  const enabled = row.querySelector<HTMLInputElement>(".rule-toggle")!;
+  enabled.id = `toggle-${rule.id}`;
+  enabled.setAttribute("aria-label", `Enable rule for ${rule.pattern}`);
+  enabled.checked = !!profile && rule.enabled;
+  if (!profile) enabled.title = "Choose an available profile to enable this rule.";
+  enabled.addEventListener("change", () => {
+    if (busy) return;
+    rule.enabled = enabled.checked;
+    row.dataset.enabled = String(rule.enabled);
+    markDirty();
+  });
+
+  const destination = row.querySelector<HTMLElement>(".destination")!;
+  const target = row.querySelector<HTMLSelectElement>(".rule-target")!;
   target.id = `target-${rule.id}`;
   target.setAttribute("aria-label", `Open ${rule.pattern} in profile`);
   target.replaceChildren(...profileOptions());
@@ -187,50 +238,70 @@ function renderRule(rule: RouteRule): HTMLLIElement {
     target.prepend(missing);
   }
   target.value = rule.targetProfileDirectory;
+  paintProfile(destination, rule.targetProfileDirectory);
   target.addEventListener("change", () => {
     if (isLocked()) return;
     if (!profiles.some((item) => item.directory === target.value)) return;
     rule.targetProfileDirectory = target.value;
     row.dataset.missing = "false";
     row.dataset.enabled = String(rule.enabled);
-    element<HTMLInputElement>(`toggle-${rule.id}`).checked = rule.enabled;
-    element<HTMLInputElement>(`toggle-${rule.id}`).title = "";
+    paintProfile(destination, target.value);
+    enabled.checked = rule.enabled;
+    enabled.title = "";
     markDirty();
   });
-  destination.append(target);
 
-  const controls = document.createElement("div");
-  controls.className = "rule-controls";
-  const enabledLabel = document.createElement("label");
-  enabledLabel.className = "switch-control";
-  const enabled = switchInput(`toggle-${rule.id}`, `Enable rule for ${rule.pattern}`);
-  enabled.checked = !!profile && rule.enabled;
-  if (!profile) enabled.title = "Choose an available profile to enable this rule.";
-  enabled.addEventListener("change", () => {
-    if (busy) return;
-    rule.enabled = enabled.checked;
-    row.dataset.enabled = String(rule.enabled);
-    markDirty();
-  });
-  enabledLabel.append(enabled);
-  controls.append(enabledLabel, edit);
-  row.append(match, destination, controls);
+  const remove = row.querySelector<HTMLButtonElement>(".rule-delete")!;
+  remove.setAttribute("aria-label", "Delete rule for " + rule.pattern);
+  remove.addEventListener("click", () => deleteRule(rule.id));
   return row;
 }
 
-function renderRoutingDescription(): void {
-  element<HTMLElement>("routing-description").textContent = config?.enabled
-    ? "Routing is enabled for all profiles."
-    : "Routing is paused for all profiles.";
+function moveRule(id: string, to: number): void {
+  if (!config || isLocked()) return;
+  const from = config.rules.findIndex((rule) => rule.id === id);
+  if (from < 0 || to < 0 || to >= config.rules.length || to === from) return;
+  config.rules.splice(to, 0, ...config.rules.splice(from, 1));
+  renderRules();
+  document.getElementById(`handle-${id}`)?.focus();
+  markDirty();
+}
+
+const routingCopy = {
+  loading: ["Routing", "Loading your rules…"],
+  on: ["Routing on", "Matching links open in their profile."],
+  paused: ["Routing paused", "Links open where you click them. Rules are kept."],
+  unavailable: ["Routing unavailable", "Rules couldn’t be loaded."],
+  offline: ["Routing unavailable", "Links open normally until the app reconnects."],
+} as const;
+
+function renderRoutingState(): void {
+  const state = !config ? (loadFailed ? "unavailable" : "loading") : !connected ? "offline" : config.enabled ? "on" : "paused";
+  const localOff = state === "on" && !!currentProfile && !profileEnabled(currentProfile);
+  element<HTMLElement>("routing-status").dataset.state = state;
+  element<HTMLElement>("routing-title").textContent = routingCopy[state][0];
+  element<HTMLElement>("routing-description").textContent = localOff
+    ? "Off for this profile. Other profiles still route links."
+    : routingCopy[state][1];
+}
+
+function renderTableState(): void {
+  const editing = !element<HTMLFormElement>("rule-form").hidden;
+  element<HTMLDivElement>("empty-state").hidden = !config || config.rules.length !== 0 || editing;
+  element<HTMLButtonElement>("add-row-button").hidden = !config || editing;
 }
 
 function renderRules(): void {
   const rules = config?.rules ?? [];
   element<HTMLOListElement>("rules-list").replaceChildren(...rules.map(renderRule));
-  element<HTMLDivElement>("empty-state").hidden = !config || rules.length !== 0;
+  const count = element<HTMLElement>("rules-count");
+  count.hidden = rules.length === 0;
+  count.textContent = String(rules.length);
+  element<HTMLElement>("rule-number").textContent = String(rules.length + 1);
+  element<HTMLElement>("table-foot").hidden = rules.length < 2;
   element<HTMLDivElement>("loading-state").hidden = config !== null;
   element<HTMLInputElement>("routing-enabled").checked = config?.enabled ?? false;
-  renderRoutingDescription();
+  renderTableState();
   updateControls();
 }
 
@@ -262,32 +333,20 @@ function renderProfiles(): void {
   if (roster !== profileRoster) {
     profileRoster = roster;
     element<HTMLElement>("profiles-list").replaceChildren(...profiles.map((profile) => {
-      const row = document.createElement("li");
-      const label = document.createElement("label");
-      label.className = "profile-row";
-      const name = textNode("span", "profile-name", profileLabel(profile));
-      if (profile.directory === currentProfile) name.append(textNode("span", "profile-current", "This profile"));
-      const input = switchInput(`profile-toggle-${profile.directory}`, `Link routing from ${profileLabel(profile)}`);
-      input.classList.add("profile-toggle");
+      const row = fromTemplate<HTMLLIElement>("profile-template");
+      paintProfile(row.querySelector<HTMLElement>(".profile-row")!, profile.directory);
+      const name = row.querySelector<HTMLElement>(".profile-name")!;
+      name.textContent = profileLabel(profile);
+      if (profile.directory === currentProfile) name.append(textNode("span", "profile-tag", "This profile"));
+      const input = row.querySelector<HTMLInputElement>(".profile-toggle")!;
+      input.id = `profile-toggle-${profile.directory}`;
+      input.setAttribute("aria-label", `Link routing from ${profileLabel(profile)}`);
       input.dataset.directory = profile.directory;
       input.addEventListener("change", () => { void saveProfileRouting(input); });
-      label.append(name, input);
-      row.append(label);
       return row;
     }));
   }
   element<HTMLElement>("profiles-empty").hidden = profiles.length > 0;
-}
-
-function selectTab(tab: "rules" | "profiles", focus = false): void {
-  for (const name of ["rules", "profiles"] as const) {
-    const selected = name === tab;
-    const button = element<HTMLButtonElement>(`${name}-tab`);
-    button.setAttribute("aria-selected", String(selected));
-    button.tabIndex = selected ? 0 : -1;
-    element<HTMLElement>(`${name}-panel`).hidden = !selected;
-    if (selected && focus) button.focus();
-  }
 }
 
 function editorValues(): string {
@@ -299,11 +358,14 @@ function updatePatternHelp(): void {
   const exact = element<HTMLSelectElement>("rule-match-type").value === "equals";
   element<HTMLElement>("pattern-help").textContent = exact
     ? "Use the full URL, including https://. The whole URL must match."
-    : "Matches this text anywhere in the full URL.";
+    : "Matches this text anywhere in the URL, such as example.com or example.com/team.";
   element<HTMLInputElement>("rule-pattern").placeholder = exact ? "https://example.com/" : "example.com";
+  element<HTMLFormElement>("rule-form").dataset.mode = exact ? "equals" : "contains";
 }
 
-function openEditor(): void {
+let editorOpener: HTMLElement | null = null;
+
+function openEditor(opener: HTMLElement): void {
   if (!config || isLocked() || !profiles.length) return;
   const form = element<HTMLFormElement>("rule-form");
   if (form.hidden) {
@@ -312,10 +374,13 @@ function openEditor(): void {
     target.replaceChildren(...profileOptions());
     target.value = currentProfile ?? profiles[0].directory;
     target.setCustomValidity("");
+    paintProfile(element<HTMLElement>("rule-destination"), target.value);
     updatePatternHelp();
     editorSnapshot = editorValues();
+    editorOpener = opener;
     form.hidden = false;
     element<HTMLButtonElement>("add-rule-button").setAttribute("aria-expanded", "true");
+    renderTableState();
   }
   element<HTMLInputElement>("rule-pattern").focus();
   form.scrollIntoView({ block: "nearest" });
@@ -323,8 +388,9 @@ function openEditor(): void {
 
 function closeEditor(): void {
   element<HTMLFormElement>("rule-form").hidden = true;
+  renderTableState();
   element<HTMLButtonElement>("add-rule-button").setAttribute("aria-expanded", "false");
-  element<HTMLButtonElement>("add-rule-button").focus();
+  (editorOpener?.isConnected && !editorOpener.hidden ? editorOpener : element<HTMLButtonElement>("add-rule-button")).focus();
 }
 
 function applyEditor(event: SubmitEvent): void {
@@ -335,7 +401,7 @@ function applyEditor(event: SubmitEvent): void {
   const value = pattern.value.trim();
   pattern.setCustomValidity(!value ? "Enter text to match in the URL." : exact && !isSupportedWebURL(value) ? "Enter a full HTTP or HTTPS URL, such as https://example.com/." : "");
   const target = element<HTMLSelectElement>("rule-target");
-  target.setCustomValidity(profiles.some((profile) => profile.directory === target.value) ? "" : "Choose an available Chrome profile.");
+  target.setCustomValidity(profiles.some((profile) => profile.directory === target.value) ? "" : "Choose an available profile.");
   if (!element<HTMLFormElement>("rule-form").reportValidity()) return;
 
   const rule: RouteRule = {
@@ -353,12 +419,19 @@ function applyEditor(event: SubmitEvent): void {
 }
 
 let deletedRule: { rule: RouteRule; index: number } | null = null;
+let undoTimer: ReturnType<typeof setTimeout> | undefined;
+// The undo toast stays while pointed at or focused, then fades out after a pause.
+function holdUndo(hold: boolean): void {
+  clearTimeout(undoTimer);
+  if (!hold && deletedRule) undoTimer = setTimeout(() => { deletedRule = null; updateControls(); }, 8000);
+}
 function deleteRule(id: string): void {
   if (!config || isLocked()) return;
   const index = config.rules.findIndex((rule) => rule.id === id);
   if (index < 0) return;
   deletedRule = { rule: structuredClone(config.rules[index]), index };
   config.rules.splice(index, 1);
+  element<HTMLElement>("undo-message").textContent = `Deleted rule for ${deletedRule.rule.pattern}.`;
   renderRules();
   element<HTMLButtonElement>("undo-delete").focus();
   markDirty();
@@ -367,6 +440,7 @@ function undoDelete(): void {
   if (!config || !deletedRule || isLocked()) return;
   config.rules.splice(Math.min(deletedRule.index, config.rules.length), 0, deletedRule.rule);
   deletedRule = null;
+  holdUndo(true);
   renderRules();
   element<HTMLButtonElement>("add-rule-button").focus();
   markDirty();
@@ -400,6 +474,7 @@ async function loadRules(): Promise<void> {
     }
     savedConfig = structuredClone(snapshotConfig);
     saveUnverified = false;
+    loadFailed = false;
     renderRules();
     setError(checkingSave && isDirty() ? "Changes weren’t saved. Retry when ready." : "");
   } catch (error) {
@@ -407,8 +482,8 @@ async function loadRules(): Promise<void> {
       ? "Couldn’t confirm the saved rules. Keep this page open and try again."
       : error instanceof Error ? error.message : "Couldn’t load rules.");
     if (!config) {
+      loadFailed = true;
       element<HTMLDivElement>("loading-state").textContent = "Rules couldn’t be loaded. Resolve the issue above, then try again.";
-      element<HTMLElement>("routing-description").textContent = "Routing is unavailable until your rules can be loaded.";
     }
   } finally {
     busy = false;
@@ -498,25 +573,118 @@ async function saveProfileRouting(input: HTMLInputElement): Promise<void> {
   }
 }
 
-document.addEventListener("DOMContentLoaded", () => {
-  for (const name of ["rules", "profiles"] as const) {
-    const tab = element<HTMLButtonElement>(`${name}-tab`);
-    tab.addEventListener("click", () => selectTab(name));
-    tab.addEventListener("keydown", (event) => {
-      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-      event.preventDefault();
-      selectTab(event.key === "Home" ? "rules" : event.key === "End" ? "profiles" : name === "rules" ? "profiles" : "rules", true);
+// Selects keep their native value and change events; only the popup is drawn here.
+let menuSelect: HTMLSelectElement | null = null;
+
+function closeMenu(restoreFocus = true): void {
+  const select = menuSelect;
+  menuSelect = null;
+  element<HTMLElement>("select-menu").hidden = true;
+  if (restoreFocus) select?.focus();
+}
+
+function openMenu(select: HTMLSelectElement): void {
+  if (select.disabled) return;
+  const menu = element<HTMLElement>("select-menu");
+  menu.setAttribute("aria-label", select.getAttribute("aria-label") ?? "Options");
+  menu.replaceChildren(...[...select.options].map((item) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "menu-item";
+    button.setAttribute("role", "option");
+    button.setAttribute("aria-selected", String(item.value === select.value));
+    button.disabled = item.disabled;
+    button.innerHTML = '<svg aria-hidden="true"><use href="#i-check"/></svg>';
+    if (select.classList.contains("rule-target") || select.id === "rule-target") {
+      const dot = textNode("span", "dot", "");
+      paintProfile(dot, item.value);
+      button.append(dot);
+    }
+    button.append(textNode("span", "menu-label", item.textContent ?? ""));
+    if (item.title) button.append(textNode("span", "menu-hint", item.title));
+    button.addEventListener("click", () => {
+      closeMenu();
+      if (select.value === item.value) return;
+      select.value = item.value;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
     });
-  }
+    return button;
+  }));
+  menuSelect = select;
+  menu.hidden = false;
+  const box = select.getBoundingClientRect();
+  menu.style.minWidth = `${box.width}px`;
+  menu.style.left = `${Math.max(8, Math.min(box.left, innerWidth - menu.offsetWidth - 8))}px`;
+  const below = box.bottom + 4 + menu.offsetHeight <= innerHeight;
+  menu.style.top = `${below ? box.bottom + 4 : Math.max(8, box.top - 4 - menu.offsetHeight)}px`;
+  (menu.querySelector<HTMLElement>('[aria-selected="true"]:not(:disabled)') ?? menu.querySelector<HTMLElement>(".menu-item:not(:disabled)"))?.focus();
+}
+
+function setUpMenus(): void {
+  const menu = element<HTMLElement>("select-menu");
+  document.addEventListener("mousedown", (event) => {
+    const select = (event.target as Element).closest?.("select.select");
+    if (select instanceof HTMLSelectElement) {
+      event.preventDefault();
+      if (menuSelect === select) closeMenu();
+      else { select.focus(); openMenu(select); }
+    } else if (menuSelect && !menu.contains(event.target as Node)) {
+      closeMenu(false);
+    }
+  });
+  document.addEventListener("keydown", (event) => {
+    const select = event.target;
+    if (select instanceof HTMLSelectElement && select.matches(".select") && [" ", "Enter", "ArrowDown", "ArrowUp"].includes(event.key)) {
+      event.preventDefault();
+      openMenu(select);
+    }
+  });
+  menu.addEventListener("keydown", (event) => {
+    const items = [...menu.querySelectorAll<HTMLButtonElement>(".menu-item:not(:disabled)")];
+    const index = items.indexOf(document.activeElement as HTMLButtonElement);
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      items[(index + (event.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
+    } else if (event.key === "Escape" || event.key === "Tab") {
+      event.preventDefault();
+      event.stopPropagation();
+      closeMenu();
+    }
+  });
+  for (const type of ["scroll", "resize"]) addEventListener(type, () => { if (menuSelect) closeMenu(false); }, true);
+}
+
+function toggleProfiles(open: boolean, restoreFocus = false): void {
+  const button = element<HTMLButtonElement>("profiles-button");
+  element<HTMLElement>("profiles-panel").hidden = !open;
+  button.setAttribute("aria-expanded", String(open));
+  if (restoreFocus) button.focus();
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  setUpMenus();
+  const profilesMenu = document.querySelector<HTMLElement>(".profiles-menu")!;
+  element<HTMLButtonElement>("profiles-button").addEventListener("click", () => toggleProfiles(element<HTMLElement>("profiles-panel").hidden === true));
+  document.addEventListener("mousedown", (event) => {
+    if (!profilesMenu.contains(event.target as Node)) toggleProfiles(false);
+  });
+  profilesMenu.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !element<HTMLElement>("profiles-panel").hidden) toggleProfiles(false, true);
+  });
   element<HTMLInputElement>("routing-enabled").addEventListener("change", (event) => {
     const input = event.currentTarget;
     if (config && !busy && input instanceof HTMLInputElement) {
       config.enabled = input.checked;
-      renderRoutingDescription();
       markDirty();
     }
   });
-  element<HTMLButtonElement>("add-rule-button").addEventListener("click", () => openEditor());
+  for (const id of ["add-rule-button", "add-row-button"]) {
+    const button = element<HTMLButtonElement>(id);
+    button.addEventListener("click", () => openEditor(button));
+  }
+  element<HTMLFormElement>("rule-form").addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !event.isComposing) closeEditor();
+  });
   element<HTMLButtonElement>("privacy-button").addEventListener("click", async () => {
     try {
       assertStatus(await chrome.runtime.sendMessage({ type: "OPEN_PRIVACY_SETTINGS" }));
@@ -531,9 +699,18 @@ document.addEventListener("DOMContentLoaded", () => {
   element<HTMLFormElement>("rule-form").addEventListener("submit", applyEditor);
   element<HTMLButtonElement>("cancel-rule-button").addEventListener("click", closeEditor);
   element<HTMLButtonElement>("undo-delete").addEventListener("click", undoDelete);
+  const undoFooter = element<HTMLElement>("undo-footer");
+  undoFooter.addEventListener("mouseenter", () => holdUndo(true));
+  undoFooter.addEventListener("mouseleave", () => holdUndo(undoFooter.contains(document.activeElement)));
+  undoFooter.addEventListener("focusin", () => holdUndo(true));
+  undoFooter.addEventListener("focusout", (event) => holdUndo(undoFooter.contains(event.relatedTarget as Node | null)));
   element<HTMLSelectElement>("rule-match-type").addEventListener("change", updatePatternHelp);
   element<HTMLInputElement>("rule-pattern").addEventListener("input", (event) => (event.currentTarget as HTMLInputElement).setCustomValidity(""));
-  element<HTMLSelectElement>("rule-target").addEventListener("change", (event) => (event.currentTarget as HTMLSelectElement).setCustomValidity(""));
+  element<HTMLSelectElement>("rule-target").addEventListener("change", (event) => {
+    const target = event.currentTarget as HTMLSelectElement;
+    target.setCustomValidity("");
+    paintProfile(element<HTMLElement>("rule-destination"), target.value);
+  });
   window.addEventListener("beforeunload", (event) => {
     const inlineDraft = config?.rules.some((rule) => (document.getElementById(`pattern-${rule.id}`) as HTMLInputElement | null)?.value !== rule.pattern);
     if (inlineDraft || isDirty() || (!element<HTMLFormElement>("rule-form").hidden && editorValues() !== editorSnapshot)) event.preventDefault();
