@@ -1,5 +1,5 @@
 import { shouldCloseSourceAfterRoute, shouldReplaceLastProfileTab } from "./shared/link-routing";
-import { findMatchingRule, isSupportedWebURL } from "./shared/matcher";
+import { findMatchingRule, isSupportedWebURL, RULE_SUGGESTION_KEY, suggestionForURL } from "./shared/matcher";
 import { buildNavigationRoutingRules } from "./shared/navigation-routing";
 import { isProfileRoutingEnabled, resolveProfileBinding } from "./shared/profile-binding";
 import { compareVersions } from "./shared/version";
@@ -813,8 +813,19 @@ chrome.runtime.onStartup.addListener(() => {
   void initialize();
 });
 
-chrome.action.onClicked.addListener(() => {
-  void chrome.runtime.openOptionsPage();
+async function openRulesForTab(tab: chrome.tabs.Tab | undefined): Promise<void> {
+  const suggestion = suggestionForURL(tab?.url);
+  try {
+    // A fresh timestamp lets an already open Rules page notice a repeat click on the same site.
+    if (suggestion) await chrome.storage.session.set({ [RULE_SUGGESTION_KEY]: { url: suggestion.url, at: Date.now() } });
+    else await chrome.storage.session.remove(RULE_SUGGESTION_KEY);
+  } finally {
+    await chrome.runtime.openOptionsPage();
+  }
+}
+
+chrome.action.onClicked.addListener((tab) => {
+  void openRulesForTab(tab);
 });
 
 chrome.identity.onSignInChanged.addListener(() => {

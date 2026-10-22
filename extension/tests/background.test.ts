@@ -8,7 +8,7 @@ type MessageListener = (
   respond: (response: unknown) => void,
 ) => void;
 
-const listeners: { action?: () => void; message?: MessageListener; removed?: (tabId: number) => void } = {};
+const listeners: { action?: (tab?: chrome.tabs.Tab) => void; message?: MessageListener; removed?: (tabId: number) => void } = {};
 const originalChrome = globalThis.chrome;
 const profiles = [
   { directory: "Default", displayName: "Personal" },
@@ -87,7 +87,7 @@ beforeAll(async () => {
       onMessage: { addListener: (listener: MessageListener) => { listeners.message = listener; } },
     },
     action: {
-      onClicked: { addListener: (listener: () => void) => { listeners.action = listener; } },
+      onClicked: { addListener: (listener: (tab?: chrome.tabs.Tab) => void) => { listeners.action = listener; } },
       setBadgeBackgroundColor: async () => {},
       setBadgeText: async () => {},
     },
@@ -285,12 +285,21 @@ async function message(request: RuntimeMessage): Promise<ExtensionStatus> {
 }
 
 describe("toolbar and automatic profile detection", () => {
-  test("toolbar opens Rules directly without a popup, even offline", () => {
+  test("toolbar opens Rules directly without a popup, even offline", async () => {
     nativeAvailable = false;
     expect("default_popup" in manifest.action).toBe(false);
-    listeners.action!();
+    listeners.action!({ url: "chrome://newtab/" } as chrome.tabs.Tab);
+    await flushDiagnostics();
     expect(openOptionsPage).toHaveBeenCalledTimes(1);
+    expect(sessionState.ruleSuggestion).toBeUndefined();
     expect(sendNativeMessage).not.toHaveBeenCalled();
+  });
+
+  test("toolbar hands the active website to Rules as a suggestion", async () => {
+    listeners.action!({ url: "https://www.notion.so/team" } as chrome.tabs.Tab);
+    await flushDiagnostics();
+    expect(sessionState.ruleSuggestion).toMatchObject({ url: "https://www.notion.so/team" });
+    expect(openOptionsPage).toHaveBeenCalledTimes(1);
   });
 
   test("fresh Chrome identity replaces a previously selected profile", async () => {

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { Window } from "happy-dom";
 import type { ExtensionStatus, RouterConfig } from "../src/shared/types";
 
-async function setup(missingProfile = false, overrides: Partial<ExtensionStatus> = {}, userAgent?: string) {
+async function setup(missingProfile = false, overrides: Partial<ExtensionStatus> = {}, userAgent?: string, session: Record<string, unknown> = {}) {
   const window = new Window({
     settings: { disableCSSFileLoading: true, disableJavaScriptFileLoading: true, ...(userAgent ? { navigator: { userAgent } } : {}) },
   });
@@ -27,7 +27,20 @@ async function setup(missingProfile = false, overrides: Partial<ExtensionStatus>
   let rejectSave = false;
   const writes: RouterConfig[] = [];
   const profileWrites: { directory: string; enabled: boolean }[] = [];
-  Object.assign(window, { structuredClone, chrome: { runtime: { sendMessage: async (message: { type: string; config: RouterConfig; enabled: boolean; profileDirectory: string }) => {
+  const storageListeners: ((changes: Record<string, { newValue?: unknown }>, area: string) => void)[] = [];
+  const storage = {
+    session: {
+      get: async (key: string) => ({ [key]: session[key] }),
+      remove: async (key: string) => { delete session[key]; },
+    },
+    onChanged: { addListener: (listener: (typeof storageListeners)[number]) => { storageListeners.push(listener); } },
+  };
+  const suggest = async (url: string) => {
+    session.ruleSuggestion = { url, at: Date.now() };
+    for (const listener of storageListeners) listener({ ruleSuggestion: { newValue: session.ruleSuggestion } }, "session");
+    await flush();
+  };
+  Object.assign(window, { structuredClone, chrome: { storage, runtime: { sendMessage: async (message: { type: string; config: RouterConfig; enabled: boolean; profileDirectory: string }) => {
     if (message.type === "OPEN_PRIVACY_SETTINGS") { opened.push(message.type); return { ok: true }; }
     if (message.type === "SET_PROFILE_ROUTING") {
       profileWrites.push({ directory: message.profileDirectory, enabled: message.enabled });
@@ -47,7 +60,7 @@ async function setup(missingProfile = false, overrides: Partial<ExtensionStatus>
   window.document.dispatchEvent(new window.Event("DOMContentLoaded"));
   const flush = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); };
   await flush();
-  return { window, writes, profileWrites, opened, flush, finish: () => finish(), fail: () => { rejectSave = true; } };
+  return { window, writes, profileWrites, opened, flush, session, suggest, finish: () => finish(), fail: () => { rejectSave = true; } };
 }
 
 describe("quiet autosave", () => {
@@ -286,6 +299,73 @@ describe("browser data permission", () => {
         expect(doc.getElementById("privacy-button")!.hasAttribute("hidden")).toBe(true);
         expect(doc.getElementById("connection-title")!.hasAttribute("hidden")).toBe(true);
       } finally { await ui.window.happyDOM.close(); }
+    }
+  });
+});
+
+describe("toolbar site suggestion", () => {
+  test("opens the composer with the domain, www removed, and can switch to the full URL", async () => {
+    const ui = await setup(false, {}, undefined, { ruleSuggestion: { url: "https://www.notion.so/team/page?x=1#top", at: 1 } });
+    try {
+      const { document } = ui.window;
+      const form = document.getElementById("rule-form") as unknown as HTMLFormElement;
+      const pattern = document.getElementById("rule-pattern") as unknown as HTMLInputElement;
+      const mode = document.getElementById("rule-match-type") as unknown as HTMLSelectElement;
+      const toggle = document.getElementById("suggestion-toggle") as unknown as HTMLButtonElement;
+      expect(form.hidden).toBe(false);
+      expect(pattern.value).toBe("notion.so");
+      expect(mode.value).toBe("contains");
+      expect(ui.session.ruleSuggestion).toBeUndefined();
+      expect(toggle.hidden).toBe(false);
+      toggle.click();
+      expect(pattern.value).toBe("https://www.notion.so/team/page");
+      expect(mode.value).toBe("equals");
+      expect(toggle.textContent).toBe("Use domain");
+      toggle.click();
+      expect(pattern.value).toBe("notion.so");
+      (document.getElementById("apply-rule-button") as unknown as HTMLButtonElement).click();
+      await ui.flush();
+      expect(ui.writes.at(-1)!.rules.at(-1)).toMatchObject({ matchType: "contains", pattern: "notion.so", targetProfileDirectory: "Default" });
+    } finally {
+      await ui.window.happyDOM.close();
+    }
+  });
+
+  test("highlights an existing matching rule instead of suggesting a duplicate", async () => {
+    const ui = await setup();
+    try {
+      const { document } = ui.window;
+      await ui.suggest("https://docs.example.com/guide");
+      expect((document.getElementById("rule-form") as unknown as HTMLFormElement).hidden).toBe(true);
+      expect(document.querySelector('[data-id="one"]')!.classList.contains("suggested")).toBe(true);
+    } finally {
+      await ui.window.happyDOM.close();
+    }
+  });
+
+  test("a click while the page is open fills a clean composer but keeps a typed draft", async () => {
+    const ui = await setup();
+    try {
+      const { document } = ui.window;
+      const pattern = document.getElementById("rule-pattern") as unknown as HTMLInputElement;
+      await ui.suggest("http://localhost:3000/app");
+      expect(pattern.value).toBe("localhost:3000");
+      pattern.value = "my-draft";
+      pattern.dispatchEvent(new ui.window.Event("input") as unknown as Event);
+      expect((document.getElementById("suggestion-toggle") as unknown as HTMLButtonElement).hidden).toBe(true);
+      await ui.suggest("https://github.com/");
+      expect(pattern.value).toBe("my-draft");
+    } finally {
+      await ui.window.happyDOM.close();
+    }
+  });
+
+  test("pages that are not websites open the plain Rules view", async () => {
+    const ui = await setup(false, {}, undefined, { ruleSuggestion: { url: "chrome://newtab/", at: 1 } });
+    try {
+      expect((ui.window.document.getElementById("rule-form") as unknown as HTMLFormElement).hidden).toBe(true);
+    } finally {
+      await ui.window.happyDOM.close();
     }
   });
 });

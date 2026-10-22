@@ -1,4 +1,4 @@
-import { isSupportedWebURL } from "./shared/matcher";
+import { isSupportedWebURL, matchesRule, RULE_SUGGESTION_KEY, suggestionForURL, type RuleSuggestion } from "./shared/matcher";
 import type { ChromeProfile, ExtensionStatus, RouteRule, RouterConfig, RuleSnapshot } from "./shared/types";
 
 let config: RouterConfig | null = null;
@@ -15,6 +15,8 @@ let browserAccessDenied = false;
 let loadFailed = false;
 let statusMessage = "";
 let editorSnapshot = "";
+let suggestion: RuleSuggestion | null = null;
+let highlightTimer: ReturnType<typeof setTimeout> | undefined;
 
 function element<T extends HTMLElement>(id: string): T {
   const found = document.getElementById(id);
@@ -375,6 +377,8 @@ function openEditor(opener: HTMLElement): void {
     target.value = currentProfile ?? profiles[0].directory;
     target.setCustomValidity("");
     paintProfile(element<HTMLElement>("rule-destination"), target.value);
+    suggestion = null;
+    element<HTMLButtonElement>("suggestion-toggle").hidden = true;
     updatePatternHelp();
     editorSnapshot = editorValues();
     editorOpener = opener;
@@ -416,6 +420,56 @@ function applyEditor(event: SubmitEvent): void {
   closeEditor();
   renderRules();
   markDirty();
+}
+
+function showSuggestion(fullURL: boolean): void {
+  if (!suggestion) return;
+  element<HTMLSelectElement>("rule-match-type").value = fullURL ? "equals" : "contains";
+  element<HTMLInputElement>("rule-pattern").value = fullURL ? suggestion.fullURL : suggestion.domain;
+  const toggle = element<HTMLButtonElement>("suggestion-toggle");
+  toggle.textContent = fullURL ? "Use domain" : "Use full URL";
+  toggle.dataset.fullUrl = String(fullURL);
+  toggle.hidden = false;
+  updatePatternHelp();
+}
+
+function highlightRule(id: string): void {
+  const row = element<HTMLOListElement>("rules-list").querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`);
+  if (!row) return;
+  clearTimeout(highlightTimer);
+  row.classList.remove("suggested");
+  void row.offsetWidth; // Restart the highlight on a repeat click.
+  row.classList.add("suggested");
+  row.scrollIntoView({ block: "nearest" });
+  highlightTimer = setTimeout(() => row.classList.remove("suggested"), 2400);
+}
+
+// Shows the rule for the tab the toolbar was clicked on, or starts one from its domain.
+function suggestRule(next: RuleSuggestion): void {
+  if (!config) return;
+  const url = new URL(next.url);
+  const existing = config.rules.find((rule) => matchesRule({ ...rule, enabled: true }, url));
+  if (existing) {
+    highlightRule(existing.id);
+    return;
+  }
+  const form = element<HTMLFormElement>("rule-form");
+  if (!form.hidden && editorValues() !== editorSnapshot) return; // Keep a draft the user is typing.
+  openEditor(element<HTMLButtonElement>("add-rule-button"));
+  if (form.hidden) return;
+  suggestion = next;
+  showSuggestion(false);
+  editorSnapshot = editorValues();
+  element<HTMLInputElement>("rule-pattern").select();
+}
+
+async function applyStoredSuggestion(): Promise<void> {
+  if (!config || isLocked() || !profiles.length) return;
+  const stored = (await chrome.storage.session.get(RULE_SUGGESTION_KEY))[RULE_SUGGESTION_KEY] as { url?: unknown } | undefined;
+  if (!stored) return;
+  await chrome.storage.session.remove(RULE_SUGGESTION_KEY);
+  const next = typeof stored.url === "string" ? suggestionForURL(stored.url) : null;
+  if (next) suggestRule(next);
 }
 
 let deletedRule: { rule: RouteRule; index: number } | null = null;
@@ -489,6 +543,9 @@ async function loadRules(): Promise<void> {
     busy = false;
     updateControls();
   }
+  try {
+    await applyStoredSuggestion();
+  } catch { /* A missed suggestion leaves the page as a plain Rules view. */ }
 }
 
 async function saveRules(): Promise<void> {
@@ -704,7 +761,17 @@ document.addEventListener("DOMContentLoaded", () => {
   undoFooter.addEventListener("focusin", () => holdUndo(true));
   undoFooter.addEventListener("focusout", (event) => holdUndo(undoFooter.contains(event.relatedTarget as Node | null)));
   element<HTMLSelectElement>("rule-match-type").addEventListener("change", updatePatternHelp);
-  element<HTMLInputElement>("rule-pattern").addEventListener("input", (event) => (event.currentTarget as HTMLInputElement).setCustomValidity(""));
+  element<HTMLInputElement>("rule-pattern").addEventListener("input", (event) => {
+    (event.currentTarget as HTMLInputElement).setCustomValidity("");
+    element<HTMLButtonElement>("suggestion-toggle").hidden = true;
+  });
+  element<HTMLButtonElement>("suggestion-toggle").addEventListener("click", (event) => {
+    showSuggestion((event.currentTarget as HTMLButtonElement).dataset.fullUrl !== "true");
+    element<HTMLInputElement>("rule-pattern").focus();
+  });
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "session" && changes[RULE_SUGGESTION_KEY]?.newValue) void applyStoredSuggestion().catch(() => {});
+  });
   element<HTMLSelectElement>("rule-target").addEventListener("change", (event) => {
     const target = event.currentTarget as HTMLSelectElement;
     target.setCustomValidity("");
