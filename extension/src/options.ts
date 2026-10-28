@@ -445,9 +445,9 @@ function editorValues(): string {
 
 function updatePatternMode(): void {
   element<HTMLInputElement>("rule-pattern").setCustomValidity("");
-  const exact = element<HTMLSelectElement>("rule-match-type").value === "equals";
-  element<HTMLInputElement>("rule-pattern").placeholder = exact ? "https://example.com/" : "example.com";
-  element<HTMLFormElement>("rule-form").dataset.mode = exact ? "equals" : "contains";
+  const mode = element<HTMLSelectElement>("rule-match-type").value;
+  element<HTMLInputElement>("rule-pattern").placeholder = mode === "equals" ? "https://example.com/" : mode === "startsWith" ? "example.com/path" : "example.com";
+  element<HTMLFormElement>("rule-form").dataset.mode = mode;
 }
 
 let editorOpener: HTMLElement | null = null;

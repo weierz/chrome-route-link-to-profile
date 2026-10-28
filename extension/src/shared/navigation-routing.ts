@@ -1,5 +1,5 @@
 import { hasAvailableTarget, isRedirectRule, isSupportedWebURL, normalizedURLString, redirectLoops } from "./matcher";
-import type { ChromeProfile, RuleSnapshot } from "./types";
+import type { ChromeProfile, MatchType, RuleSnapshot } from "./types";
 
 export interface NavigationRoutingRule {
   id: number;
@@ -21,11 +21,16 @@ function escapedRegexLiteral(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function regexForRule(matchType: "contains" | "equals", pattern: string): string | null {
+function regexForRule(matchType: MatchType, pattern: string): string | null {
   const trimmed = pattern.trim();
   if (!trimmed) return null;
   if (matchType === "contains") {
     return `^(https?://.*${escapedRegexLiteral(trimmed)}.*)$`;
+  }
+  if (matchType === "startsWith") {
+    return trimmed.includes("://")
+      ? `^(${escapedRegexLiteral(trimmed)}.*)$`
+      : `^(https?://${escapedRegexLiteral(trimmed)}.*)$`;
   }
   const normalized = normalizedURLString(trimmed);
   return normalized ? `^(${escapedRegexLiteral(normalized)})$` : null;

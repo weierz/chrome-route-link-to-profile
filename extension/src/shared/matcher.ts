@@ -63,6 +63,12 @@ export function matchesRule(rule: RouteRule, url: URL): boolean {
   if (rule.matchType === "contains") {
     return url.href.toLowerCase().includes(pattern.toLowerCase());
   }
+  if (rule.matchType === "startsWith") {
+    // A pattern without a scheme matches from the host, so it covers both HTTP and HTTPS.
+    const href = url.href.toLowerCase();
+    const prefix = pattern.toLowerCase();
+    return (prefix.includes("://") ? href : href.slice(url.protocol.length + 2)).startsWith(prefix);
+  }
 
   const normalizedPattern = normalizedURLString(pattern);
   return normalizedPattern !== null && normalizedPattern === url.href;

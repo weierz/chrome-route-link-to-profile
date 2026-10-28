@@ -1,4 +1,4 @@
-export type MatchType = "contains" | "equals";
+export type MatchType = "contains" | "startsWith" | "equals";
 
 export interface RouteRule {
   id: string;

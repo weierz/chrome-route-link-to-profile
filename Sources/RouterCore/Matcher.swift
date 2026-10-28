@@ -32,6 +32,13 @@ public enum Matcher {
         switch rule.matchType {
         case .contains:
             return normalizedURL.lowercased().contains(pattern.lowercased())
+        case .startsWith:
+            // A pattern without a scheme matches from the host, so it covers both HTTP and HTTPS.
+            let url = normalizedURL.lowercased()
+            let prefix = pattern.lowercased()
+            if prefix.contains("://") { return url.hasPrefix(prefix) }
+            guard let schemeEnd = url.range(of: "://") else { return false }
+            return url[schemeEnd.upperBound...].hasPrefix(prefix)
         case .equals:
             return normalizedWebURL(pattern) == normalizedURL
         }
@@ -48,6 +55,7 @@ public enum Matcher {
         let pattern = rule.pattern.trimmingCharacters(in: .whitespacesAndNewlines)
         switch rule.matchType {
         case .contains: return "contains:" + pattern.lowercased()
+        case .startsWith: return "startsWith:" + pattern.lowercased()
         case .equals: return "equals:" + (normalizedWebURL(pattern) ?? pattern)
         }
     }

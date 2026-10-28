@@ -2,6 +2,7 @@ import Foundation
 
 public enum MatchType: String, Codable, Sendable {
     case contains
+    case startsWith
     case equals
 }
 

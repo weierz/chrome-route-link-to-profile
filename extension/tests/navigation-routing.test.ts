@@ -70,6 +70,25 @@ describe("top-level navigation routing", () => {
     expect(rules[1].condition.isUrlFilterCaseSensitive).toBe(false);
   });
 
+  test("starts-with patterns match from the host unless they include a scheme", () => {
+    const prefixSnapshot: RuleSnapshot = {
+      ...snapshot,
+      rules: [
+        { ...snapshot.rules[1], matchType: "startsWith", pattern: "github.com/acme" },
+        { ...snapshot.rules[1], matchType: "startsWith", pattern: "https://docs.example/a" },
+      ],
+    };
+    const [hostRule, schemeRule] = buildNavigationRoutingRules(prefixSnapshot, "Default", routePageURL);
+    const host = new RegExp(hostRule.condition.regexFilter, "i");
+    expect(host.test("http://GITHUB.com/acme/app")).toBe(true);
+    expect(host.test("https://github.com/other/acme")).toBe(false);
+    expect(host.test("https://www.github.com/acme")).toBe(false);
+    const scheme = new RegExp(schemeRule.condition.regexFilter, "i");
+    expect(scheme.test("https://docs.example/a/b")).toBe(true);
+    expect(scheme.test("http://docs.example/a/b")).toBe(false);
+    expect(hostRule.condition.isUrlFilterCaseSensitive).toBe(false);
+  });
+
   test("escapes regex characters in literal patterns", () => {
     const literalSnapshot: RuleSnapshot = {
       ...snapshot,

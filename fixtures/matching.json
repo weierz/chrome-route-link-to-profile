@@ -25,6 +25,14 @@
       "targetProfileDirectory": "Profile 1"
     },
     {
+      "id": "00000000-0000-0000-0000-000000000005",
+      "name": "Team repos",
+      "enabled": true,
+      "matchType": "startsWith",
+      "pattern": "github.com/acme",
+      "targetProfileDirectory": "Profile 2"
+    },
+    {
       "id": "00000000-0000-0000-0000-000000000004",
       "name": "Example fallback",
       "enabled": true,
@@ -56,6 +64,22 @@
     },
     {
       "url": "file:///tmp/report",
+      "expectedRuleId": null
+    },
+    {
+      "url": "https://GitHub.com/acme/app",
+      "expectedRuleId": "00000000-0000-0000-0000-000000000005"
+    },
+    {
+      "url": "http://github.com/acme",
+      "expectedRuleId": "00000000-0000-0000-0000-000000000005"
+    },
+    {
+      "url": "https://github.com/other/acme",
+      "expectedRuleId": null
+    },
+    {
+      "url": "https://www.github.com/acme",
       "expectedRuleId": null
     }
   ]

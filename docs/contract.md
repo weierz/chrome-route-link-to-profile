@@ -51,7 +51,8 @@ A snapshot is the same object without `defaultAction`.
 `fixtures/matching.json` is the shared test: every implementation must return the expected rule for each case.
 
 - Only `http` and `https` URLs match. URLs compare in browser form: lowercase scheme and host, default port removed, `/` for an empty path.
-- `contains`: the lowercased URL contains the lowercased, trimmed pattern. `equals`: the normalized pattern equals the normalized URL.
+- `contains`: the lowercased URL contains the lowercased, trimmed pattern.
+- `startsWith`: the lowercased URL starts with the lowercased, trimmed pattern; a pattern without `://` is compared from the host, after `scheme://`. `equals`: the normalized pattern equals the normalized URL.
 - The first enabled matching rule wins; nothing matches while `enabled` is false. Rules whose destination profile no longer exists are skipped.
 - A matching redirect rule replaces the URL, which is then matched again, so a profile rule can route the redirected URL. Redirects whose `targetURL` matches their own pattern are ignored, and links from other apps follow at most five redirects.
 
