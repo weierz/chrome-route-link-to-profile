@@ -39,7 +39,7 @@ Every native version of Profile Link Router (today the Swift app for macOS; late
 ```
 
 - `revision` becomes `max(previous + 1, now in milliseconds)` on every write. Rule IDs are kept exactly as written.
-- A rule with a non-empty `targetURL` (an HTTP or HTTPS URL) redirects matching URLs there, in the same profile, instead of opening them in a profile; its `targetProfileDirectory` is `""` and ignored. Other rules omit `targetURL`.
+- A rule may have a `targetURL` (an HTTP or HTTPS URL): matching URLs are converted to it, then opened in `targetProfileDirectory`. With `targetProfileDirectory` `""` the converted URL stays in the profile it was opened in; such a rule needs a `targetURL`. Rules without a conversion omit `targetURL`.
 - `profileRouting` changes only through `setProfileRouting`; `saveConfig` keeps the stored value.
 - With known profiles, a saved rule may keep a missing destination it already had, but new or changed destinations must exist.
 - Duplicate conditions (same match type and normalized pattern) keep one rule, preferring an enabled one, at the winner's position.
@@ -54,7 +54,8 @@ A snapshot is the same object without `defaultAction`.
 - `contains`: the lowercased URL contains the lowercased, trimmed pattern.
 - `startsWith`: the lowercased URL starts with the lowercased, trimmed pattern; a pattern without `://` is compared from the host, after `scheme://`. `equals`: the normalized pattern equals the normalized URL.
 - The first enabled matching rule wins; nothing matches while `enabled` is false. Rules whose destination profile no longer exists are skipped.
-- A matching redirect rule replaces the URL, which is then matched again, so a profile rule can route the redirected URL. Redirects whose `targetURL` matches their own pattern are ignored, and links from other apps follow at most five redirects.
+- A matching rule without a profile replaces the URL, which is then matched again, so a profile rule can route the converted URL. Rules whose `targetURL` matches their own pattern are ignored, and links from other apps follow at most five such conversions.
+- `routeUrl` receives the original URL; the native app opens the matching rule's conversion.
 
 ## Updates
 

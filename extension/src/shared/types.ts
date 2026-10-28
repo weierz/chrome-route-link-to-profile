@@ -7,7 +7,8 @@ export interface RouteRule {
   matchType: MatchType;
   pattern: string;
   targetProfileDirectory: string;
-  // When set, matching URLs are redirected here in the same profile instead of routed.
+  // "" keeps matching URLs in the profile they were opened in; that needs a targetURL.
+  // When set, matching URLs are converted to this URL before they open.
   targetURL?: string;
 }
 

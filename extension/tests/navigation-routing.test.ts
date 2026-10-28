@@ -128,6 +128,20 @@ describe("URL redirect rules", () => {
     expect(rules[0].priority).toBeGreaterThan(rules[1].priority);
   });
 
+  test("convert in place when the rule's profile is this one, and route the original URL otherwise", () => {
+    const converting: RuleSnapshot = {
+      ...snapshot,
+      rules: [
+        { id: "here", name: "", enabled: true, matchType: "contains", pattern: "here.example", targetProfileDirectory: "Default", targetURL: "https://new.example/" },
+        { id: "there", name: "", enabled: true, matchType: "contains", pattern: "there.example", targetProfileDirectory: "Profile 2", targetURL: "https://new.example/" },
+      ],
+    };
+    const [here, there] = buildNavigationRoutingRules(converting, "Default", routePageURL);
+    expect(here.action).toEqual({ type: "redirect", redirect: { url: "https://new.example/" } });
+    expect(there.action).toEqual({ type: "redirect", redirect: { regexSubstitution: `${routePageURL}?url=\\1` } });
+    expect(buildNavigationRoutingRules(converting, "Default", routePageURL, undefined, false)).toEqual([]);
+  });
+
   test("apply without an identified profile or with profile routing off", () => {
     expect(buildNavigationRoutingRules(redirectSnapshot, null, routePageURL).map((rule) => rule.id)).toEqual([1]);
     expect(buildNavigationRoutingRules(redirectSnapshot, "Default", routePageURL, undefined, false).map((rule) => rule.id)).toEqual([1]);

@@ -37,8 +37,13 @@ export function suggestionForURL(value: string | undefined): RuleSuggestion | nu
   }
 }
 
-export function isRedirectRule(rule: RouteRule): boolean {
+export function hasTargetURL(rule: RouteRule): boolean {
   return typeof rule.targetURL === "string" && rule.targetURL !== "";
+}
+
+/** A rule that only converts the URL, leaving it in the profile it was opened in. */
+export function isRedirectRule(rule: RouteRule): boolean {
+  return rule.targetProfileDirectory === "" && hasTargetURL(rule);
 }
 
 /** A redirect whose destination matches its own pattern would redirect forever. */
@@ -50,7 +55,7 @@ export function redirectLoops(rule: RouteRule, targetURL = rule.targetURL ?? "")
   }
 }
 
-/** Redirect rules need no profile; routing rules need their destination to exist. */
+/** Redirect-only rules need no profile; routing rules need their destination to exist. */
 export function hasAvailableTarget(rule: RouteRule, profiles?: ChromeProfile[]): boolean {
   return isRedirectRule(rule) || !profiles || profiles.some((profile) => profile.directory === rule.targetProfileDirectory);
 }

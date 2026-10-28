@@ -14,7 +14,7 @@ public struct RouteRule: Codable, Equatable, Sendable {
     public var matchType: MatchType
     public var pattern: String
     public var targetProfileDirectory: String
-    /// When set, matching URLs are redirected here instead of opening in a profile.
+    /// When set, matching URLs are converted to this URL before they open.
     public var targetURL: String?
 
     public init(id: String = UUID().uuidString.lowercased(), name: String = "", enabled: Bool,
@@ -28,7 +28,13 @@ public struct RouteRule: Codable, Equatable, Sendable {
         self.targetURL = targetURL
     }
 
-    public var isRedirect: Bool { !(targetURL ?? "").isEmpty }
+    /// Converts the URL without moving it, so it stays in the profile it was opened in.
+    public var isRedirect: Bool { targetProfileDirectory.isEmpty && !(targetURL ?? "").isEmpty }
+
+    /// The URL to open for `url`: the rule's conversion, if it has one.
+    public func converted(_ url: URL) -> URL {
+        targetURL.flatMap { $0.isEmpty ? nil : URL(string: $0) } ?? url
+    }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)

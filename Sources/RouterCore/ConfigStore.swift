@@ -36,7 +36,7 @@ public final class ConfigStore: @unchecked Sendable {
         try withLock {
             let current = try readOrDefault()
             if let knownProfiles {
-                for rule in proposed.rules where !rule.isRedirect && !knownProfiles.contains(rule.targetProfileDirectory) {
+                for rule in proposed.rules where !rule.targetProfileDirectory.isEmpty && !knownProfiles.contains(rule.targetProfileDirectory) {
                     let retained = current.rules.contains {
                         $0.id == rule.id && $0.targetProfileDirectory == rule.targetProfileDirectory
                     }

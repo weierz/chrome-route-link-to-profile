@@ -147,6 +147,11 @@ import Testing
     let (url, match) = RouteEngine.resolveRedirects(URL(string: "https://www.deepseek.com/")!, in: config)
     #expect(url.absoluteString == "https://chat.deepseek.com/")
     #expect(match == routed)
+    var converting = rule("www.deepseek.com", target: "Profile 1")
+    converting.targetURL = "https://chat.deepseek.com/"
+    let (convertedURL, convertedMatch) = RouteEngine.resolveRedirects(URL(string: "https://www.deepseek.com/x")!, in: RouterConfig(rules: [converting]))
+    #expect(convertedURL.absoluteString == "https://chat.deepseek.com/")
+    #expect(convertedMatch == converting)
     var loop = rule("deepseek.com", target: "")
     loop.targetURL = "https://chat.deepseek.com/"
     #expect(RouteEngine.resolveRedirects(URL(string: "https://www.deepseek.com/")!, in: RouterConfig(rules: [loop])).1 == nil)
