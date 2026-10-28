@@ -1,4 +1,4 @@
-import { hasTargetURL, isSupportedWebURL, matchesRule, redirectLoops, RULE_SUGGESTION_KEY, suggestionForURL, type RuleSuggestion } from "./shared/matcher";
+import { compiledRegex, hasTargetURL, isSupportedWebURL, matchesRule, redirectLoops, RULE_SUGGESTION_KEY, suggestionForURL, type RuleSuggestion } from "./shared/matcher";
 import type { ChromeProfile, ExtensionStatus, RouteRule, RouterConfig, RuleSnapshot } from "./shared/types";
 
 let config: RouterConfig | null = null;
@@ -104,6 +104,14 @@ function profileOptions(): HTMLOptionElement[] {
   return [...profiles.map((profile) => option(profile.directory, profileLabel(profile))), option(CURRENT_PROFILE, "Current profile")];
 }
 
+/** Why `value` can't be a pattern of this match type, or "" when it can. */
+function patternProblem(matchType: RouteRule["matchType"], value: string): string {
+  if (!value) return "Enter text to match in the URL.";
+  if (matchType === "equals" && !isSupportedWebURL(value)) return "Enter a full HTTP or HTTPS URL, such as https://example.com/.";
+  if (matchType === "regex" && !compiledRegex(value)) return "Enter a valid regular expression.";
+  return "";
+}
+
 /** Why `value` can't be the URL `rule` converts to, or "" when it can. */
 function conversionProblem(rule: Pick<RouteRule, "matchType" | "pattern">, value: string): string {
   if (!isSupportedWebURL(value)) return "Enter a full HTTP or HTTPS URL to convert to.";
@@ -203,9 +211,9 @@ function renderRule(rule: RouteRule, index: number, rules: RouteRule[]): HTMLLIE
   const commitPattern = () => {
     if (isLocked()) return;
     const value = pattern.value.trim();
-    if (!value || (rule.matchType === "equals" && !isSupportedWebURL(value))) {
+    if (patternProblem(rule.matchType, value)) {
       pattern.value = rule.pattern;
-      setError("URL unchanged. Enter " + (rule.matchType === "equals" ? "a full HTTP or HTTPS URL." : "text to match."));
+      setError("URL unchanged. " + patternProblem(rule.matchType, value));
       return;
     }
     const problem = hasTargetURL(rule) && conversionProblem({ ...rule, pattern: value }, rule.targetURL!);
@@ -231,9 +239,10 @@ function renderRule(rule: RouteRule, index: number, rules: RouteRule[]): HTMLLIE
   mode.value = rule.matchType;
   mode.addEventListener("change", () => {
     if (isLocked()) return;
-    if (mode.value === "equals" && !isSupportedWebURL(rule.pattern)) {
+    const invalid = patternProblem(mode.value as RouteRule["matchType"], rule.pattern);
+    if (invalid) {
       mode.value = rule.matchType;
-      setError("Enter a full HTTP or HTTPS URL before choosing Exact URL.");
+      setError(invalid);
       pattern.focus();
       return;
     }
@@ -365,7 +374,6 @@ function renderRules(): void {
   const count = element<HTMLElement>("rules-count");
   count.hidden = rules.length === 0;
   count.textContent = String(rules.length);
-  element<HTMLElement>("rule-number").textContent = String(rules.length + 1);
   element<HTMLElement>("table-foot").hidden = rules.length < 2;
   element<HTMLDivElement>("loading-state").hidden = config !== null;
   element<HTMLInputElement>("routing-enabled").checked = config?.enabled ?? false;
@@ -424,7 +432,7 @@ function editorValues(): string {
 function updatePatternMode(): void {
   element<HTMLInputElement>("rule-pattern").setCustomValidity("");
   const mode = element<HTMLSelectElement>("rule-match-type").value;
-  element<HTMLInputElement>("rule-pattern").placeholder = mode === "equals" ? "https://example.com/" : mode === "startsWith" ? "example.com/path" : "example.com";
+  element<HTMLInputElement>("rule-pattern").placeholder = ({ equals: "https://example.com/", startsWith: "example.com/path", regex: "example\\.com/(docs|wiki)/", contains: "example.com" } as Record<string, string>)[mode] ?? "example.com";
   element<HTMLFormElement>("rule-form").dataset.mode = mode;
 }
 
@@ -465,11 +473,10 @@ function applyEditor(event: SubmitEvent): void {
   event.preventDefault();
   if (!config || busy) return;
   const pattern = element<HTMLInputElement>("rule-pattern");
-  const exact = element<HTMLSelectElement>("rule-match-type").value === "equals";
-  const value = pattern.value.trim();
-  pattern.setCustomValidity(!value ? "Enter text to match in the URL." : exact && !isSupportedWebURL(value) ? "Enter a full HTTP or HTTPS URL, such as https://example.com/." : "");
-  const target = element<HTMLSelectElement>("rule-target");
   const matchType = element<HTMLSelectElement>("rule-match-type").value as RouteRule["matchType"];
+  const value = pattern.value.trim();
+  pattern.setCustomValidity(patternProblem(matchType, value));
+  const target = element<HTMLSelectElement>("rule-target");
   const convertedURL = element<HTMLInputElement>("rule-url");
   const converts = convertedURL.value.trim() !== "";
   convertedURL.setCustomValidity(converts ? conversionProblem({ matchType, pattern: value }, convertedURL.value.trim())
@@ -486,9 +493,11 @@ function applyEditor(event: SubmitEvent): void {
     targetProfileDirectory: target.value,
     ...(converts ? { targetURL: new URL(convertedURL.value.trim()).href } : {}),
   };
-  config.rules.push(rule);
+  // New rules go first so they take effect over older, broader ones.
+  config.rules.unshift(rule);
   closeEditor();
   renderRules();
+  highlightRule(rule.id);
   markDirty();
 }
 
@@ -525,6 +534,110 @@ function renderSuggestions(): void {
     });
     return chip;
   }));
+}
+
+// The composer's pattern field completes from the sites open in this window.
+interface TabChoice { value: string; title: string }
+let tabChoices: TabChoice[] = [];
+let patternActive = -1;
+
+async function loadTabChoices(): Promise<void> {
+  try {
+    const tabs = await chrome.tabs.query({ currentWindow: true });
+    const seen = new Set<string>();
+    tabChoices = [];
+    for (const tab of tabs) {
+      const site = suggestionForURL(tab.url);
+      if (!site) continue;
+      const values = new URL(site.fullURL).pathname === "/" ? [site.domain] : [site.domain, site.fullURL];
+      for (const value of values) {
+        if (seen.has(value)) continue;
+        seen.add(value);
+        tabChoices.push({ value, title: tab.title ?? "" });
+      }
+    }
+  } catch {
+    tabChoices = [];
+  }
+}
+
+function patternMatches(): TabChoice[] {
+  const value = element<HTMLInputElement>("rule-pattern").value.trim();
+  const query = value.toLowerCase();
+  return tabChoices.filter((choice) => choice.value !== value && choice.value.toLowerCase().includes(query)).slice(0, 8);
+}
+
+function closePatternMenu(): void {
+  const input = element<HTMLInputElement>("rule-pattern");
+  element<HTMLElement>("pattern-menu").hidden = true;
+  input.setAttribute("aria-expanded", "false");
+  input.removeAttribute("aria-activedescendant");
+  patternActive = -1;
+}
+
+function renderPatternMenu(): void {
+  const input = element<HTMLInputElement>("rule-pattern");
+  const menu = element<HTMLElement>("pattern-menu");
+  const matches = patternMatches();
+  if (document.activeElement !== input || !matches.length) {
+    closePatternMenu();
+    return;
+  }
+  patternActive = Math.min(patternActive, matches.length - 1);
+  menu.replaceChildren(...matches.map((choice, index) => {
+    const item = document.createElement("div");
+    item.id = `pattern-option-${index}`;
+    item.className = "menu-item pattern-option";
+    item.setAttribute("role", "option");
+    item.setAttribute("aria-selected", String(index === patternActive));
+    item.title = choice.value;
+    item.append(textNode("span", "menu-label mono", choice.value), textNode("span", "menu-note", choice.title));
+    // Keep focus in the field while choosing.
+    item.addEventListener("mousedown", (event) => {
+      event.preventDefault();
+      choosePattern(choice.value);
+    });
+    return item;
+  }));
+  menu.hidden = false;
+  input.setAttribute("aria-expanded", "true");
+  if (patternActive >= 0) input.setAttribute("aria-activedescendant", `pattern-option-${patternActive}`);
+  else input.removeAttribute("aria-activedescendant");
+  const box = input.getBoundingClientRect();
+  menu.style.minWidth = `${box.width}px`;
+  menu.style.left = `${Math.max(8, Math.min(box.left, innerWidth - menu.offsetWidth - 8))}px`;
+  menu.style.top = `${box.bottom + 4}px`;
+}
+
+function choosePattern(value: string): void {
+  const pattern = element<HTMLInputElement>("rule-pattern");
+  const mode = element<HTMLSelectElement>("rule-match-type");
+  pattern.value = value;
+  pattern.setCustomValidity("");
+  if (patternProblem(mode.value as RouteRule["matchType"], value)) mode.value = "contains";
+  updatePatternMode();
+  renderSuggestions();
+  closePatternMenu();
+}
+
+function handlePatternKey(event: KeyboardEvent): void {
+  if (event.isComposing) return;
+  const open = !element<HTMLElement>("pattern-menu").hidden;
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    const count = patternMatches().length;
+    if (!count) return;
+    event.preventDefault();
+    patternActive = !open || patternActive < 0
+      ? (event.key === "ArrowDown" ? 0 : count - 1)
+      : (patternActive + (event.key === "ArrowDown" ? 1 : count - 1)) % count;
+    renderPatternMenu();
+  } else if (event.key === "Enter" && open && patternActive >= 0) {
+    event.preventDefault();
+    choosePattern(patternMatches()[patternActive].value);
+  } else if (event.key === "Escape" && open) {
+    event.stopPropagation();
+    closePatternMenu();
+  }
 }
 
 function highlightRule(id: string): void {
@@ -805,7 +918,10 @@ function setUpMenus(): void {
       closeMenu();
     }
   });
-  for (const type of ["scroll", "resize"]) addEventListener(type, () => { if (menuSelect) closeMenu(false); }, true);
+  for (const type of ["scroll", "resize"]) addEventListener(type, () => {
+    if (menuSelect) closeMenu(false);
+    if (!element<HTMLElement>("pattern-menu").hidden) renderPatternMenu();
+  }, true);
 }
 
 function toggleProfiles(open: boolean, restoreFocus = false): void {
@@ -862,10 +978,16 @@ document.addEventListener("DOMContentLoaded", () => {
     updatePatternMode();
     renderSuggestions();
   });
-  element<HTMLInputElement>("rule-pattern").addEventListener("input", (event) => {
-    (event.currentTarget as HTMLInputElement).setCustomValidity("");
+  const patternInput = element<HTMLInputElement>("rule-pattern");
+  patternInput.addEventListener("input", () => {
+    patternInput.setCustomValidity("");
     renderSuggestions();
+    patternActive = -1;
+    renderPatternMenu();
   });
+  patternInput.addEventListener("focus", () => { void loadTabChoices().then(renderPatternMenu); });
+  patternInput.addEventListener("blur", closePatternMenu);
+  patternInput.addEventListener("keydown", handlePatternKey);
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === "session" && changes[RULE_SUGGESTION_KEY]?.newValue) void applyStoredSuggestion().catch(() => {});
   });

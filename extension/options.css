@@ -122,7 +122,7 @@ main.wrap { padding-block: 28px 96px; }
 .select:hover:not(:disabled) { border-color: var(--line); background-color: var(--hover); }
 .select:disabled { cursor: default; }
 .tag-select { justify-self: start; margin-inline-start: -8px; color: var(--secondary); }
-[data-mode="equals"] .tag-select { color: var(--exact); }
+[data-mode="equals"] .tag-select, [data-mode="regex"] .tag-select { color: var(--exact); }
 .field { width: 100%; min-width: 0; height: 28px; padding: 0 8px; border: 1px solid transparent; border-radius: 6px; background: transparent; text-overflow: ellipsis; }
 .field:hover:not(:disabled) { border-color: var(--line); }
 .field:focus { border-color: var(--accent); background: var(--bg); box-shadow: 0 0 0 3px var(--accent-soft); outline: none; }
@@ -209,7 +209,7 @@ main.wrap { padding-block: 28px 96px; }
 @keyframes suggested { 0%, 40% { background: var(--accent-soft); box-shadow: inset 2px 0 var(--accent); } }
 .composer-actions { grid-area: actions; display: flex; justify-content: flex-end; gap: 6px; }
 
-.add-row { display: flex; align-items: center; gap: 10px; width: 100%; height: 40px; padding: 0 16px 0 24px; border: 0; background: transparent; color: var(--secondary); text-align: start; }
+.add-row { display: flex; align-items: center; gap: 10px; width: 100%; height: 40px; padding: 0 16px 0 24px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--secondary); text-align: start; }
 .add-row:hover:not(:disabled) { background: var(--subtle); color: var(--accent-text); }
 .table-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 10px 2px 0; color: var(--secondary); font-size: 12px; }
 .table-foot svg { width: 14px; height: 14px; fill: currentColor; stroke: none; }
@@ -223,6 +223,14 @@ main.wrap { padding-block: 28px 96px; }
 .menu-item[aria-selected="true"] .menu-label { font-weight: 550; }
 .menu-item .dot { grid-column: 2; }
 .menu-item:not(:has(.dot)) .menu-label { grid-column: 2 / -1; }
+
+/* Pattern autocomplete from this window's tabs */
+.pattern-menu { max-width: min(560px, calc(100vw - 16px)); }
+.pattern-option { grid-template-columns: minmax(0, max-content) minmax(0, 1fr); column-gap: 16px; padding-inline: 10px; cursor: pointer; }
+.menu-item.pattern-option .menu-label { grid-column: 1; overflow: hidden; text-overflow: ellipsis; }
+.pattern-option[aria-selected="true"] { background: var(--hover); }
+.pattern-option[aria-selected="true"] .menu-label { font-weight: 400; }
+.menu-note { grid-column: 2; overflow: hidden; color: var(--faint); font-size: 12px; text-align: end; text-overflow: ellipsis; }
 
 /* Undo */
 .toast { position: fixed; z-index: 10; inset-inline-start: 50%; bottom: 24px; display: flex; align-items: center; gap: 12px; max-width: calc(100% - 32px); padding: 6px 6px 6px 14px; border-radius: 8px; background: var(--toast); color: var(--toast-text); box-shadow: 0 8px 24px rgb(0 0 0 / .2); transform: translateX(-50%); }

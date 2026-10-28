@@ -61,16 +61,10 @@
 
         <div class="table">
           <div class="table-head" aria-hidden="true"><span>#</span><span>Match</span><span>URL pattern</span><span>Convert to</span><span>Opens in</span><span>On</span><span></span></div>
-          <ol id="rules-list" class="rules-list" aria-label="Rules in matching order"></ol>
-          <div id="empty-state" class="table-message" hidden>
-            <strong>No rules yet.</strong> Add a site and pick the profile it should open in.
-          </div>
-          <div id="loading-state" class="table-message">Loading rules…</div>
-
           <form id="rule-form" class="composer" aria-label="New rule" hidden>
-            <span id="rule-number" class="rule-number" aria-hidden="true"></span>
-            <select id="rule-match-type" class="select tag-select" name="matchType" aria-label="Match type"><option value="contains">contains</option><option value="startsWith">starts with</option><option value="equals">exact</option></select>
-            <input id="rule-pattern" class="field mono" name="pattern" type="text" placeholder="example.com" required autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="URL pattern">
+            <span id="rule-number" class="rule-number" aria-hidden="true">1</span>
+            <select id="rule-match-type" class="select tag-select" name="matchType" aria-label="Match type"><option value="contains">contains</option><option value="startsWith">starts with</option><option value="equals">exact</option><option value="regex">regex</option></select>
+            <input id="rule-pattern" class="field mono" name="pattern" type="text" placeholder="example.com" required autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="URL pattern" role="combobox" aria-autocomplete="list" aria-controls="pattern-menu" aria-expanded="false">
             <span id="rule-convert" class="convert"><svg aria-hidden="true"><use href="#i-redirect"/></svg><input id="rule-url" class="field mono rule-url" name="targetURL" type="text" placeholder="Same URL" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Convert to URL"></span>
             <span id="rule-destination" class="destination"><span class="dot" aria-hidden="true"></span><select id="rule-target" class="select" name="target" aria-label="Opens in"></select></span>
             <div id="rule-suggestions" class="suggestions" role="radiogroup" aria-label="Suggested patterns" hidden></div>
@@ -80,12 +74,19 @@
             </span>
           </form>
           <button id="add-row-button" class="add-row" type="button" aria-controls="rule-form" disabled><svg aria-hidden="true"><use href="#i-plus"/></svg>Add rule</button>
+          <ol id="rules-list" class="rules-list" aria-label="Rules in matching order"></ol>
+          <div id="empty-state" class="table-message" hidden>
+            <strong>No rules yet.</strong> Add a site and pick the profile it should open in.
+          </div>
+          <div id="loading-state" class="table-message">Loading rules…</div>
+
         </div>
         <p id="table-foot" class="table-foot" hidden>Checked from top to bottom; the first match wins. Drag <svg aria-hidden="true"><use href="#i-grip"/></svg> or use the arrow keys on a rule’s number to reorder.</p>
       </section>
     </main>
 
     <div id="select-menu" class="menu" role="listbox" hidden></div>
+    <div id="pattern-menu" class="menu pattern-menu" role="listbox" aria-label="Open tabs" hidden></div>
 
     <div id="undo-footer" class="toast" role="status" hidden>
       <span id="undo-message">Rule deleted.</span>
@@ -95,7 +96,7 @@
     <template id="rule-template">
       <li class="rule-row">
         <button class="handle" type="button"><span class="rule-number"></span><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
-        <select class="select tag-select rule-mode"><option value="contains">contains</option><option value="startsWith">starts with</option><option value="equals">exact</option></select>
+        <select class="select tag-select rule-mode"><option value="contains">contains</option><option value="startsWith">starts with</option><option value="equals">exact</option><option value="regex">regex</option></select>
         <input class="field mono rule-pattern" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
         <span class="convert"><svg aria-hidden="true"><use href="#i-redirect"/></svg><input class="field mono rule-url" type="text" placeholder="Same URL" autocomplete="off" autocapitalize="off" spellcheck="false"></span>
         <span class="destination"><span class="dot" aria-hidden="true"></span><select class="select rule-target"></select></span>

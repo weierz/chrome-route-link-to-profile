@@ -251,8 +251,53 @@ test("the composer adds a rule that converts the URL and opens it in a profile",
     (doc.getElementById("rule-url") as unknown as HTMLInputElement).value = "https://chat.deepseek.com/";
     doc.getElementById("rule-form")!.dispatchEvent(new ui.window.Event("submit", { cancelable: true }));
     await ui.flush();
-    expect(ui.writes.at(-1)!.rules[1]).toMatchObject({ matchType: "equals", pattern: "https://www.deepseek.com/", targetProfileDirectory: "Profile 1", targetURL: "https://chat.deepseek.com/" });
+    expect(ui.writes.at(-1)!.rules[0]).toMatchObject({ matchType: "equals", pattern: "https://www.deepseek.com/", targetProfileDirectory: "Profile 1", targetURL: "https://chat.deepseek.com/" });
     ui.finish(); await ui.flush();
+  } finally { await ui.window.happyDOM.close(); }
+});
+
+test("the composer completes patterns from this window's tabs", async () => {
+  const ui = await setup();
+  try {
+    const doc = ui.window.document;
+    Object.assign((ui.window as unknown as { chrome: object }).chrome, { tabs: { query: async () => [
+      { url: "https://www.github.com/acme/app?tab=1", title: "acme/app" },
+      { url: "https://docs.example/", title: "Docs" },
+      { url: "chrome://settings/", title: "Settings" },
+    ] } });
+    doc.getElementById("add-rule-button")!.dispatchEvent(new ui.window.Event("click"));
+    await ui.flush();
+    const input = doc.getElementById("rule-pattern") as unknown as HTMLInputElement;
+    const menu = doc.getElementById("pattern-menu")!;
+    const labels = () => [...menu.querySelectorAll(".menu-label")].map((item) => item.textContent);
+    expect(menu.hasAttribute("hidden")).toBe(false);
+    expect(labels()).toEqual(["github.com", "https://www.github.com/acme/app", "docs.example"]);
+    input.value = "ACME";
+    input.dispatchEvent(new ui.window.Event("input") as unknown as Event);
+    expect(labels()).toEqual(["https://www.github.com/acme/app"]);
+    input.dispatchEvent(new ui.window.KeyboardEvent("keydown", { key: "ArrowDown" }) as unknown as Event);
+    expect(input.getAttribute("aria-activedescendant")).toBe("pattern-option-0");
+    input.dispatchEvent(new ui.window.KeyboardEvent("keydown", { key: "Enter", cancelable: true }) as unknown as Event);
+    expect(input.value).toBe("https://www.github.com/acme/app");
+    expect(menu.hasAttribute("hidden")).toBe(true);
+  } finally { await ui.window.happyDOM.close(); }
+});
+
+test("regex patterns must compile", async () => {
+  const ui = await setup();
+  try {
+    const doc = ui.window.document;
+    const mode = doc.querySelector(".rule-mode") as unknown as HTMLSelectElement;
+    const pattern = doc.getElementById("pattern-one") as unknown as HTMLInputElement;
+    mode.value = "regex";
+    mode.dispatchEvent(new ui.window.Event("change") as unknown as Event);
+    await ui.flush();
+    expect(ui.writes.at(-1)!.rules[0].matchType).toBe("regex");
+    ui.finish(); await ui.flush();
+    pattern.value = "example.com/(";
+    pattern.dispatchEvent(new ui.window.Event("blur") as unknown as Event);
+    expect(pattern.value).toBe("example.com");
+    expect(doc.getElementById("connection-message")!.textContent).toContain("valid regular expression");
   } finally { await ui.window.happyDOM.close(); }
 });
 
@@ -381,7 +426,7 @@ describe("toolbar site suggestion", () => {
       expect(pattern.value).toBe("notion.so");
       (document.getElementById("apply-rule-button") as unknown as HTMLButtonElement).click();
       await ui.flush();
-      expect(ui.writes.at(-1)!.rules.at(-1)).toMatchObject({ matchType: "contains", pattern: "notion.so", targetProfileDirectory: "Default" });
+      expect(ui.writes.at(-1)!.rules[0]).toMatchObject({ matchType: "contains", pattern: "notion.so", targetProfileDirectory: "Default" });
     } finally {
       await ui.window.happyDOM.close();
     }
