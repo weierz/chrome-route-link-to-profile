@@ -1,4 +1,4 @@
-import { hasAvailableTarget, hasTargetURL, isRedirectRule, isSupportedWebURL, normalizedURLString, redirectLoops } from "./matcher";
+import { compiledRegex, hasAvailableTarget, hasTargetURL, isRedirectRule, isSupportedWebURL, normalizedURLString, redirectLoops } from "./matcher";
 import type { ChromeProfile, MatchType, RuleSnapshot } from "./types";
 
 export interface NavigationRoutingRule {
@@ -26,6 +26,10 @@ function regexForRule(matchType: MatchType, pattern: string): string | null {
   if (!trimmed) return null;
   if (matchType === "contains") {
     return `^(https?://.*${escapedRegexLiteral(trimmed)}.*)$`;
+  }
+  if (matchType === "regex") {
+    // Wrapped so the whole URL is captured for the route page; anchors in the pattern still hold.
+    return compiledRegex(trimmed) ? `^(.*(?:${trimmed}).*)$` : null;
   }
   if (matchType === "startsWith") {
     return trimmed.includes("://")

@@ -33,6 +33,14 @@
       "targetProfileDirectory": "Profile 2"
     },
     {
+      "id": "00000000-0000-0000-0000-000000000006",
+      "name": "Numbered issues",
+      "enabled": true,
+      "matchType": "regex",
+      "pattern": "^https://tracker\\.example/issues/\\d+$",
+      "targetProfileDirectory": "Profile 1"
+    },
+    {
       "id": "00000000-0000-0000-0000-000000000004",
       "name": "Example fallback",
       "enabled": true,
@@ -80,6 +88,14 @@
     },
     {
       "url": "https://www.github.com/acme",
+      "expectedRuleId": null
+    },
+    {
+      "url": "https://TRACKER.example/issues/42",
+      "expectedRuleId": "00000000-0000-0000-0000-000000000006"
+    },
+    {
+      "url": "https://tracker.example/issues/new",
       "expectedRuleId": null
     }
   ]

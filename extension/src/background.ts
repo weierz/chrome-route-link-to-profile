@@ -206,7 +206,8 @@ async function syncNavigationRedirectRules(
       isCaseSensitive: rule.condition.isUrlFilterCaseSensitive,
       requireCapturing: rule.action.type === "redirect" && "regexSubstitution" in rule.action.redirect,
     });
-    if (!support.isSupported) break;
+    // Chrome's regex engine lacks some JavaScript syntax; such a regex rule still routes clicked links.
+    if (!support.isSupported) continue;
     supportedRules.push(rule);
   }
   const existingRules = await chrome.declarativeNetRequest.getDynamicRules();

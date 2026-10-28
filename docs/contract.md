@@ -52,6 +52,7 @@ A snapshot is the same object without `defaultAction`.
 
 - Only `http` and `https` URLs match. URLs compare in browser form: lowercase scheme and host, default port removed, `/` for an empty path.
 - `contains`: the lowercased URL contains the lowercased, trimmed pattern.
+- `regex`: the pattern, as a case-insensitive regular expression, matches anywhere in the URL. Invalid patterns match nothing. Keep to syntax that JavaScript, ICU and RE2 share (no lookaround or backreferences).
 - `startsWith`: the lowercased URL starts with the lowercased, trimmed pattern; a pattern without `://` is compared from the host, after `scheme://`. `equals`: the normalized pattern equals the normalized URL.
 - The first enabled matching rule wins; nothing matches while `enabled` is false. Rules whose destination profile no longer exists are skipped.
 - A matching rule without a profile replaces the URL, which is then matched again, so a profile rule can route the converted URL. Rules whose `targetURL` matches their own pattern are ignored, and links from other apps follow at most five such conversions.

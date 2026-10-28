@@ -41,6 +41,9 @@ public enum Matcher {
             return url[schemeEnd.upperBound...].hasPrefix(prefix)
         case .equals:
             return normalizedWebURL(pattern) == normalizedURL
+        case .regex:
+            guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) else { return false }
+            return regex.firstMatch(in: normalizedURL, range: NSRange(normalizedURL.startIndex..., in: normalizedURL)) != nil
         }
     }
 
@@ -57,6 +60,7 @@ public enum Matcher {
         case .contains: return "contains:" + pattern.lowercased()
         case .startsWith: return "startsWith:" + pattern.lowercased()
         case .equals: return "equals:" + (normalizedWebURL(pattern) ?? pattern)
+        case .regex: return "regex:" + pattern
         }
     }
 }

@@ -4,6 +4,7 @@ public enum MatchType: String, Codable, Sendable {
     case contains
     case startsWith
     case equals
+    case regex
 }
 
 public struct RouteRule: Codable, Equatable, Sendable {

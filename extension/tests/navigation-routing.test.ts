@@ -89,6 +89,22 @@ describe("top-level navigation routing", () => {
     expect(hostRule.condition.isUrlFilterCaseSensitive).toBe(false);
   });
 
+  test("regex patterns keep their anchors and capture the whole URL", () => {
+    const regexSnapshot: RuleSnapshot = {
+      ...snapshot,
+      rules: [
+        { ...snapshot.rules[1], matchType: "regex", pattern: "^https://tracker\\.example/issues/\\d+$" },
+        { ...snapshot.rules[1], matchType: "regex", pattern: "(" },
+      ],
+    };
+    const rules = buildNavigationRoutingRules(regexSnapshot, "Default", routePageURL);
+    expect(rules).toHaveLength(1);
+    const regex = new RegExp(rules[0].condition.regexFilter, "i");
+    expect("https://TRACKER.example/issues/42".replace(regex, "$1")).toBe("https://TRACKER.example/issues/42");
+    expect(regex.test("https://tracker.example/issues/new")).toBe(false);
+    expect(regex.test("https://evil.example/?https://tracker.example/issues/1")).toBe(false);
+  });
+
   test("escapes regex characters in literal patterns", () => {
     const literalSnapshot: RuleSnapshot = {
       ...snapshot,

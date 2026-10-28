@@ -42,6 +42,18 @@ export function hasTargetURL(rule: RouteRule): boolean {
 }
 
 /** A rule that only converts the URL, leaving it in the profile it was opened in. */
+const regexCache = new Map<string, RegExp | null>();
+
+/** The case-insensitive regex for a pattern, or null when it isn't valid. */
+export function compiledRegex(pattern: string): RegExp | null {
+  if (!regexCache.has(pattern)) {
+    let regex: RegExp | null = null;
+    try { regex = new RegExp(pattern, "i"); } catch { /* Invalid patterns match nothing. */ }
+    regexCache.set(pattern, regex);
+  }
+  return regexCache.get(pattern)!;
+}
+
 export function isRedirectRule(rule: RouteRule): boolean {
   return rule.targetProfileDirectory === "" && hasTargetURL(rule);
 }
@@ -67,6 +79,10 @@ export function matchesRule(rule: RouteRule, url: URL): boolean {
 
   if (rule.matchType === "contains") {
     return url.href.toLowerCase().includes(pattern.toLowerCase());
+  }
+  if (rule.matchType === "regex") {
+    const regex = compiledRegex(pattern);
+    return regex !== null && regex.test(url.href);
   }
   if (rule.matchType === "startsWith") {
     // A pattern without a scheme matches from the host, so it covers both HTTP and HTTPS.
