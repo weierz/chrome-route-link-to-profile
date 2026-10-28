@@ -301,6 +301,25 @@ test("regex patterns must compile", async () => {
   } finally { await ui.window.happyDOM.close(); }
 });
 
+test("a rule an earlier rule always matches first is flagged until it moves above it", async () => {
+  const ui = await setup(false, { snapshot: { schemaVersion: 1, revision: 1, enabled: true, rules: [
+    { id: "broad", name: "", enabled: true, matchType: "contains", pattern: "deepseek.com", targetProfileDirectory: "Default" },
+    { id: "convert", name: "", enabled: true, matchType: "startsWith", pattern: "https://www.deepseek.com/", targetProfileDirectory: "Default", targetURL: "https://chat.deepseek.com/" },
+  ] } });
+  try {
+    const doc = ui.window.document;
+    const warning = () => doc.querySelector('[data-id="convert"] .shadow-warning')!;
+    expect(warning().hasAttribute("hidden")).toBe(false);
+    expect(warning().getAttribute("title")).toBe("Rule 1 matches these URLs first");
+    expect(doc.querySelector('[data-id="broad"] .shadow-warning')!.hasAttribute("hidden")).toBe(true);
+    doc.getElementById("handle-convert")!.dispatchEvent(new ui.window.KeyboardEvent("keydown", { key: "ArrowUp" }));
+    await ui.flush();
+    expect(warning().hasAttribute("hidden")).toBe(true);
+    expect(doc.querySelector('[data-id="broad"] .shadow-warning')!.hasAttribute("hidden")).toBe(true);
+    ui.finish(); await ui.flush();
+  } finally { await ui.window.happyDOM.close(); }
+});
+
 test("deleting a rule offers undo in a toast", async () => {
   const ui = await setup();
   try {

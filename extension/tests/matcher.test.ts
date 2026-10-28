@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { findMatchingRule, matchesRule, normalizedURLString } from "../src/shared/matcher";
+import { findMatchingRule, matchesRule, normalizedURLString, shadowingRule, shadows } from "../src/shared/matcher";
 import type { RouteRule, RuleSnapshot } from "../src/shared/types";
 
 interface MatchingFixture {
@@ -51,4 +51,30 @@ test("missing destinations are skipped without masking a later available match",
   const config = { schemaVersion: 1, revision: 1, enabled: true, rules: [missing, valid] };
   expect(findMatchingRule("https://example.com/", config, [{ directory: "Default", displayName: "Personal" }])?.id).toBe("valid");
   expect(findMatchingRule("https://example.com/", { ...config, rules: [missing] }, [])).toBeNull();
+});
+
+describe("shadowed rules", () => {
+  const make = (matchType: RouteRule["matchType"], pattern: string, enabled = true): RouteRule =>
+    ({ id: pattern, name: "", enabled, matchType, pattern, targetProfileDirectory: "Default" });
+
+  test("an earlier rule that matches every URL of a later one shadows it", () => {
+    expect(shadows(make("contains", "deepseek.com"), make("startsWith", "https://www.deepseek.com/"))).toBe(true);
+    expect(shadows(make("contains", "deepseek.com"), make("startsWith", "www.deepseek.com/"))).toBe(true);
+    expect(shadows(make("contains", "https"), make("startsWith", "www.deepseek.com/"))).toBe(false);
+    expect(shadows(make("startsWith", "github.com"), make("startsWith", "https://github.com/acme"))).toBe(true);
+    expect(shadows(make("startsWith", "https://github.com"), make("startsWith", "github.com/acme"))).toBe(false);
+    expect(shadows(make("contains", "example.com"), make("equals", "https://example.com/a"))).toBe(true);
+    expect(shadows(make("contains", "example"), make("contains", "docs.example.com"))).toBe(true);
+    expect(shadows(make("contains", "docs.example.com"), make("contains", "example"))).toBe(false);
+    expect(shadows(make("regex", ".*"), make("contains", "example"))).toBe(false);
+    expect(shadows(make("contains", "example"), make("regex", "example"))).toBe(false);
+  });
+
+  test("only enabled earlier rules with a destination count", () => {
+    const later = make("startsWith", "https://www.deepseek.com/");
+    expect(shadowingRule([make("contains", "deepseek.com"), later], 1)?.pattern).toBe("deepseek.com");
+    expect(shadowingRule([make("contains", "deepseek.com", false), later], 1)).toBeNull();
+    expect(shadowingRule([later, make("contains", "deepseek.com")], 0)).toBeNull();
+    expect(shadowingRule([make("contains", "deepseek.com"), later], 1, [{ directory: "Other", displayName: "Other" }])).toBeNull();
+  });
 });

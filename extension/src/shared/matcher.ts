@@ -95,6 +95,45 @@ export function matchesRule(rule: RouteRule, url: URL): boolean {
   return normalizedPattern !== null && normalizedPattern === url.href;
 }
 
+// The full URLs a starts-with pattern can begin; one without a scheme covers both.
+function prefixForms(pattern: string): string[] {
+  const prefix = pattern.trim().toLowerCase();
+  return prefix.includes("://") ? [prefix] : [`http://${prefix}`, `https://${prefix}`];
+}
+
+/**
+ * Whether `earlier` matches every URL `later` can match, so `later` never applies. Only
+ * provable cases count; regex rules are never reported either way.
+ */
+export function shadows(earlier: RouteRule, later: RouteRule): boolean {
+  const pattern = later.pattern.trim();
+  const earlierPattern = earlier.pattern.trim().toLowerCase();
+  if (!pattern || !earlierPattern || earlier.matchType === "regex") return false;
+  switch (later.matchType) {
+    case "equals": {
+      const url = normalizedURLString(pattern);
+      return url !== null && matchesRule({ ...earlier, enabled: true }, new URL(url));
+    }
+    case "startsWith": {
+      const forms = prefixForms(pattern);
+      if (earlier.matchType === "contains") return forms.every((form) => form.includes(earlierPattern));
+      if (earlier.matchType === "startsWith") {
+        return forms.every((form) => prefixForms(earlierPattern).some((prefix) => form.startsWith(prefix)));
+      }
+      return false;
+    }
+    case "contains":
+      return earlier.matchType === "contains" && pattern.toLowerCase().includes(earlierPattern);
+    default:
+      return false;
+  }
+}
+
+/** The earlier enabled rule that always matches first, so `rules[index]` never applies. */
+export function shadowingRule(rules: RouteRule[], index: number, profiles?: ChromeProfile[]): RouteRule | null {
+  return rules.slice(0, index).find((rule) => rule.enabled && hasAvailableTarget(rule, profiles) && shadows(rule, rules[index])) ?? null;
+}
+
 export function findMatchingRule(urlValue: string | URL, snapshot: RuleSnapshot | null, profiles?: ChromeProfile[]): RouteRule | null {
   if (!snapshot?.enabled) return null;
   try {

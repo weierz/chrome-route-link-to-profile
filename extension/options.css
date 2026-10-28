@@ -180,6 +180,10 @@ main.wrap { padding-block: 28px 96px; }
 .convert { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .convert svg { width: 14px; height: 14px; color: var(--faint); }
 .convert:has(.field:placeholder-shown) svg { opacity: .5; }
+.pattern-cell { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.shadow-warning { display: grid; flex: none; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--amber); }
+.shadow-warning:hover:not(:disabled) { background: var(--amber-soft); }
+.rule-row[data-shadowed] :is(.rule-pattern, .rule-url) { text-decoration: line-through; text-decoration-color: var(--faint); }
 .rule-toggle { justify-self: center; }
 .rule-delete { justify-self: center; opacity: 0; }
 .rule-row:hover .rule-delete, .rule-delete:focus-visible { opacity: 1; }
@@ -258,7 +262,7 @@ body[aria-busy="true"] select:disabled { opacity: 1; }
   .rule-row .convert { grid-area: convert; }
   .handle { grid-area: handle; }
   .rule-mode { grid-area: mode; }
-  .rule-pattern { grid-area: pattern; }
+  .pattern-cell { grid-area: pattern; }
   .rule-row .destination { grid-area: destination; }
   .rule-toggle { grid-area: toggle; }
   .rule-delete { grid-area: delete; opacity: 1; }

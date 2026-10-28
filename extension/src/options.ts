@@ -1,4 +1,4 @@
-import { compiledRegex, hasTargetURL, isSupportedWebURL, matchesRule, redirectLoops, RULE_SUGGESTION_KEY, suggestionForURL, type RuleSuggestion } from "./shared/matcher";
+import { compiledRegex, hasTargetURL, isSupportedWebURL, matchesRule, redirectLoops, RULE_SUGGESTION_KEY, shadowingRule, suggestionForURL, type RuleSuggestion } from "./shared/matcher";
 import type { ChromeProfile, ExtensionStatus, RouteRule, RouterConfig, RuleSnapshot } from "./shared/types";
 
 let config: RouterConfig | null = null;
@@ -81,6 +81,7 @@ function updateControls(): void {
 
 function markDirty(): void {
   setError();
+  renderShadows();
   // Finish the current interaction before saving.
   queueMicrotask(() => { void saveRules(); });
 }
@@ -234,6 +235,9 @@ function renderRule(rule: RouteRule, index: number, rules: RouteRule[]): HTMLLIE
     if (event.key === "Escape") { pattern.value = rule.pattern; pattern.blur(); }
   });
 
+  const warning = row.querySelector<HTMLButtonElement>(".shadow-warning")!;
+  warning.addEventListener("click", () => { if (warning.dataset.rule) highlightRule(warning.dataset.rule); });
+
   const mode = row.querySelector<HTMLSelectElement>(".rule-mode")!;
   mode.setAttribute("aria-label", "Match type for " + rule.pattern);
   mode.value = rule.matchType;
@@ -368,9 +372,29 @@ function renderTableState(): void {
   element<HTMLButtonElement>("add-row-button").hidden = !config || editing;
 }
 
+// Marks rules that never apply because an earlier rule always matches their URLs first.
+function renderShadows(): void {
+  const rules = config?.rules ?? [];
+  const list = element<HTMLOListElement>("rules-list");
+  rules.forEach((rule, index) => {
+    const row = list.querySelector<HTMLElement>(`[data-id="${CSS.escape(rule.id)}"]`);
+    const warning = row?.querySelector<HTMLButtonElement>(".shadow-warning");
+    if (!row || !warning) return;
+    const earlier = rule.enabled ? shadowingRule(rules, index, profiles) : null;
+    row.toggleAttribute("data-shadowed", !!earlier);
+    warning.hidden = !earlier;
+    if (!earlier) return;
+    const number = rules.indexOf(earlier) + 1;
+    warning.dataset.rule = earlier.id;
+    warning.title = `Rule ${number} matches these URLs first`;
+    warning.setAttribute("aria-label", `Never applies: rule ${number}, ${earlier.pattern}, matches these URLs first. Show rule ${number}.`);
+  });
+}
+
 function renderRules(): void {
   const rules = config?.rules ?? [];
   element<HTMLOListElement>("rules-list").replaceChildren(...rules.map(renderRule));
+  renderShadows();
   const count = element<HTMLElement>("rules-count");
   count.hidden = rules.length === 0;
   count.textContent = String(rules.length);
