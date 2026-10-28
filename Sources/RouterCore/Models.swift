@@ -13,16 +13,21 @@ public struct RouteRule: Codable, Equatable, Sendable {
     public var matchType: MatchType
     public var pattern: String
     public var targetProfileDirectory: String
+    /// When set, matching URLs are redirected here instead of opening in a profile.
+    public var targetURL: String?
 
     public init(id: String = UUID().uuidString.lowercased(), name: String = "", enabled: Bool,
-                matchType: MatchType, pattern: String, targetProfileDirectory: String) {
+                matchType: MatchType, pattern: String, targetProfileDirectory: String, targetURL: String? = nil) {
         self.id = id
         self.name = name
         self.enabled = enabled
         self.matchType = matchType
         self.pattern = pattern
         self.targetProfileDirectory = targetProfileDirectory
+        self.targetURL = targetURL
     }
+
+    public var isRedirect: Bool { !(targetURL ?? "").isEmpty }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -35,6 +40,7 @@ public struct RouteRule: Codable, Equatable, Sendable {
         matchType = try container.decode(MatchType.self, forKey: .matchType)
         pattern = try container.decode(String.self, forKey: .pattern)
         targetProfileDirectory = try container.decode(String.self, forKey: .targetProfileDirectory)
+        targetURL = try container.decodeIfPresent(String.self, forKey: .targetURL)
     }
 }
 

@@ -1,5 +1,5 @@
 import { shouldCloseSourceAfterRoute, shouldReplaceLastProfileTab } from "./shared/link-routing";
-import { findMatchingRule, isSupportedWebURL, RULE_SUGGESTION_KEY, suggestionForURL } from "./shared/matcher";
+import { findMatchingRule, isRedirectRule, isSupportedWebURL, RULE_SUGGESTION_KEY, suggestionForURL } from "./shared/matcher";
 import { buildNavigationRoutingRules } from "./shared/navigation-routing";
 import { isProfileRoutingEnabled, resolveProfileBinding } from "./shared/profile-binding";
 import { compareVersions } from "./shared/version";
@@ -193,17 +193,18 @@ async function syncNavigationRedirectRules(
   profileRoutingEnabled: boolean,
 ): Promise<void> {
   const candidates = buildNavigationRoutingRules(
-    profileRoutingEnabled ? snapshot : null,
+    snapshot,
     profileBinding,
     chrome.runtime.getURL("route.html"),
     profiles,
+    profileRoutingEnabled,
   );
   const supportedRules = [];
   for (const rule of candidates) {
     const support = await chrome.declarativeNetRequest.isRegexSupported({
       regex: rule.condition.regexFilter,
       isCaseSensitive: rule.condition.isUrlFilterCaseSensitive,
-      requireCapturing: rule.action.type === "redirect",
+      requireCapturing: rule.action.type === "redirect" && "regexSubstitution" in rule.action.redirect,
     });
     if (!support.isSupported) break;
     supportedRules.push(rule);
@@ -743,7 +744,7 @@ async function routeNavigation(
   }
   const { binding, rule } = await loadRoutingContext(message.url);
 
-  if (!binding || !rule || rule.targetProfileDirectory === binding) {
+  if (!binding || !rule || isRedirectRule(rule) || rule.targetProfileDirectory === binding) {
     await openNavigationInCurrentProfile(tabId, message.url);
     return { routed: false, fallbackOpened: true, reason: "staleOrSameProfile" };
   }

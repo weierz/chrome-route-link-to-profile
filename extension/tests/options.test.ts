@@ -193,13 +193,60 @@ test("dropdowns open a styled menu that changes the underlying select", async ()
     const menu = doc.getElementById("select-menu")!;
     expect(menu.hasAttribute("hidden")).toBe(false);
     const items = [...menu.querySelectorAll(".menu-item")];
-    expect(items.map((item) => item.textContent)).toEqual(["Personal", "Work"]);
+    expect(items.map((item) => item.textContent)).toEqual(["Personal", "Work", "URL"]);
     expect(items[0].getAttribute("aria-selected")).toBe("true");
     items[1].dispatchEvent(new ui.window.Event("click"));
     await ui.flush();
     expect(menu.hasAttribute("hidden")).toBe(true);
     expect(target.value).toBe("Profile 1");
     expect(ui.writes.at(-1)!.rules[0].targetProfileDirectory).toBe("Profile 1");
+    ui.finish(); await ui.flush();
+  } finally { await ui.window.happyDOM.close(); }
+});
+
+test("choosing URL as a destination saves a redirect once a valid, non-looping URL is entered", async () => {
+  const ui = await setup();
+  try {
+    const doc = ui.window.document;
+    const row = doc.querySelector(".rule-row")!;
+    const target = doc.getElementById("target-one") as unknown as HTMLSelectElement;
+    const url = doc.getElementById("url-one") as unknown as HTMLInputElement;
+    expect(url.hidden).toBe(true);
+    target.value = ":url";
+    target.dispatchEvent(new ui.window.Event("change") as unknown as Event);
+    expect(url.hidden).toBe(false);
+    expect(row.querySelector(".destination")!.hasAttribute("data-redirect")).toBe(true);
+    url.value = "https://www.example.com/";
+    url.dispatchEvent(new ui.window.Event("blur") as unknown as Event);
+    await ui.flush();
+    expect(ui.writes).toHaveLength(0);
+    expect(doc.getElementById("connection-message")!.textContent).toContain("redirect again");
+    expect(target.value).toBe("Default");
+    target.value = ":url";
+    target.dispatchEvent(new ui.window.Event("change") as unknown as Event);
+    url.value = "https://chat.deepseek.com";
+    url.dispatchEvent(new ui.window.Event("blur") as unknown as Event);
+    await ui.flush();
+    expect(ui.writes.at(-1)!.rules[0]).toMatchObject({ targetProfileDirectory: "", targetURL: "https://chat.deepseek.com/" });
+    ui.finish(); await ui.flush();
+  } finally { await ui.window.happyDOM.close(); }
+});
+
+test("the composer adds a redirect rule", async () => {
+  const ui = await setup();
+  try {
+    const doc = ui.window.document;
+    doc.getElementById("add-rule-button")!.dispatchEvent(new ui.window.Event("click"));
+    (doc.getElementById("rule-match-type") as unknown as HTMLSelectElement).value = "equals";
+    (doc.getElementById("rule-pattern") as unknown as HTMLInputElement).value = "https://www.deepseek.com/";
+    const target = doc.getElementById("rule-target") as unknown as HTMLSelectElement;
+    target.value = ":url";
+    target.dispatchEvent(new ui.window.Event("change") as unknown as Event);
+    (doc.getElementById("rule-url") as unknown as HTMLInputElement).value = "https://chat.deepseek.com/";
+    doc.getElementById("rule-form")!.dispatchEvent(new ui.window.Event("submit", { cancelable: true }));
+    await ui.flush();
+    expect(ui.writes.at(-1)!.rules[1]).toMatchObject({ matchType: "equals", pattern: "https://www.deepseek.com/", targetProfileDirectory: "", targetURL: "https://chat.deepseek.com/" });
+    expect(doc.querySelectorAll(".rule-row")[1].querySelector(".destination")!.hasAttribute("data-redirect")).toBe(true);
     ui.finish(); await ui.flush();
   } finally { await ui.window.happyDOM.close(); }
 });

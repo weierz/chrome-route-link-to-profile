@@ -1,4 +1,4 @@
-import { isSupportedWebURL, matchesRule, RULE_SUGGESTION_KEY, suggestionForURL, type RuleSuggestion } from "./shared/matcher";
+import { isRedirectRule, isSupportedWebURL, matchesRule, redirectLoops, RULE_SUGGESTION_KEY, suggestionForURL, type RuleSuggestion } from "./shared/matcher";
 import type { ChromeProfile, ExtensionStatus, RouteRule, RouterConfig, RuleSnapshot } from "./shared/types";
 
 let config: RouterConfig | null = null;
@@ -97,8 +97,28 @@ function profileLabel(profile: ChromeProfile): string {
   return duplicate ? `${profile.displayName} · ${profile.directory}` : profile.displayName;
 }
 
+// The destination menu's last choice redirects to another URL instead of a profile.
+const URL_TARGET = ":url";
+
 function profileOptions(): HTMLOptionElement[] {
-  return profiles.map((profile) => option(profile.directory, profileLabel(profile)));
+  return [...profiles.map((profile) => option(profile.directory, profileLabel(profile))), option(URL_TARGET, "URL")];
+}
+
+function redirectIcon(): SVGSVGElement {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.classList.add("redirect-icon");
+  svg.setAttribute("aria-hidden", "true");
+  svg.innerHTML = '<use href="#i-redirect"/>';
+  return svg;
+}
+
+/** Why `value` can't be a redirect destination for `rule`, or "" when it can. */
+function redirectProblem(rule: Pick<RouteRule, "matchType" | "pattern">, value: string): string {
+  if (!isSupportedWebURL(value)) return "Enter a full HTTP or HTTPS URL to redirect to.";
+  if (redirectLoops({ ...rule, id: "", name: "", enabled: true, targetProfileDirectory: "" }, value)) {
+    return "The redirect URL matches this rule’s pattern, so it would redirect again.";
+  }
+  return "";
 }
 
 function fromTemplate<T extends HTMLElement>(id: string): T {
@@ -109,6 +129,14 @@ function fromTemplate<T extends HTMLElement>(id: string): T {
 function paintProfile(container: HTMLElement, directory: string): void {
   const index = profiles.findIndex((profile) => profile.directory === directory);
   container.dataset.color = index < 0 ? "missing" : String(index % 8);
+}
+
+/** Shows a destination cell as a profile or, for `URL_TARGET`, as a redirect URL field. */
+function paintDestination(container: HTMLElement, value: string): void {
+  const redirect = value === URL_TARGET;
+  container.toggleAttribute("data-redirect", redirect);
+  container.querySelector<HTMLInputElement>(".target-url")!.hidden = !redirect;
+  paintProfile(container, value);
 }
 
 function textNode(tag: string, className: string, text: string): HTMLElement {
@@ -127,10 +155,11 @@ function clearDropMarks(): void {
 function renderRule(rule: RouteRule, index: number, rules: RouteRule[]): HTMLLIElement {
   const row = fromTemplate<HTMLLIElement>("rule-template");
   const profile = profiles.find((item) => item.directory === rule.targetProfileDirectory);
+  const available = isRedirectRule(rule) || !!profile;
   row.dataset.id = rule.id;
   row.dataset.mode = rule.matchType;
-  row.dataset.missing = String(!profile);
-  row.dataset.enabled = String(!!profile && rule.enabled);
+  row.dataset.missing = String(!available);
+  row.dataset.enabled = String(available && rule.enabled);
 
   // Reorder by dragging the handle, or with the arrow keys while it has focus.
   const handle = row.querySelector<HTMLButtonElement>(".handle")!;
@@ -189,6 +218,11 @@ function renderRule(rule: RouteRule, index: number, rules: RouteRule[]): HTMLLIE
       setError("URL unchanged. Enter " + (rule.matchType === "equals" ? "a full HTTP or HTTPS URL." : "text to match."));
       return;
     }
+    if (isRedirectRule(rule) && redirectProblem({ ...rule, pattern: value }, rule.targetURL!)) {
+      pattern.value = rule.pattern;
+      setError("URL unchanged. " + redirectProblem({ ...rule, pattern: value }, rule.targetURL!));
+      return;
+    }
     pattern.value = value;
     if (value === rule.pattern) return;
     rule.pattern = value;
@@ -212,6 +246,12 @@ function renderRule(rule: RouteRule, index: number, rules: RouteRule[]): HTMLLIE
       pattern.focus();
       return;
     }
+    const loop = isRedirectRule(rule) && redirectProblem({ ...rule, matchType: mode.value as RouteRule["matchType"] }, rule.targetURL!);
+    if (loop) {
+      mode.value = rule.matchType;
+      setError(loop);
+      return;
+    }
     rule.matchType = mode.value as RouteRule["matchType"];
     row.dataset.mode = rule.matchType;
     markDirty();
@@ -220,8 +260,8 @@ function renderRule(rule: RouteRule, index: number, rules: RouteRule[]): HTMLLIE
   const enabled = row.querySelector<HTMLInputElement>(".rule-toggle")!;
   enabled.id = `toggle-${rule.id}`;
   enabled.setAttribute("aria-label", `Enable rule for ${rule.pattern}`);
-  enabled.checked = !!profile && rule.enabled;
-  if (!profile) enabled.title = "Choose an available profile to enable this rule.";
+  enabled.checked = available && rule.enabled;
+  if (!available) enabled.title = "Choose an available profile to enable this rule.";
   enabled.addEventListener("change", () => {
     if (busy) return;
     rule.enabled = enabled.checked;
@@ -231,26 +271,74 @@ function renderRule(rule: RouteRule, index: number, rules: RouteRule[]): HTMLLIE
 
   const destination = row.querySelector<HTMLElement>(".destination")!;
   const target = row.querySelector<HTMLSelectElement>(".rule-target")!;
+  const redirectURL = row.querySelector<HTMLInputElement>(".rule-url")!;
   target.id = `target-${rule.id}`;
   target.setAttribute("aria-label", `Open ${rule.pattern} in profile`);
   target.replaceChildren(...profileOptions());
-  if (!profile) {
+  if (!available) {
     const missing = option(rule.targetProfileDirectory, "Profile unavailable");
     missing.disabled = true;
     target.prepend(missing);
   }
-  target.value = rule.targetProfileDirectory;
-  paintProfile(destination, rule.targetProfileDirectory);
+  const savedTarget = () => isRedirectRule(rule) ? URL_TARGET : rule.targetProfileDirectory;
+  target.value = savedTarget();
+  paintDestination(destination, target.value);
+  redirectURL.id = `url-${rule.id}`;
+  redirectURL.setAttribute("aria-label", `Redirect ${rule.pattern} to URL`);
+  redirectURL.value = rule.targetURL ?? "";
   target.addEventListener("change", () => {
     if (isLocked()) return;
+    if (target.value === URL_TARGET) {
+      // The rule changes once a valid URL is entered.
+      paintDestination(destination, URL_TARGET);
+      redirectURL.focus();
+      return;
+    }
     if (!profiles.some((item) => item.directory === target.value)) return;
     rule.targetProfileDirectory = target.value;
+    delete rule.targetURL;
+    redirectURL.value = "";
     row.dataset.missing = "false";
     row.dataset.enabled = String(rule.enabled);
-    paintProfile(destination, target.value);
+    paintDestination(destination, target.value);
     enabled.checked = rule.enabled;
     enabled.title = "";
     markDirty();
+  });
+  const commitURL = () => {
+    if (isLocked()) return;
+    const value = redirectURL.value.trim();
+    if (!value && !isRedirectRule(rule)) {
+      target.value = savedTarget();
+      paintDestination(destination, target.value);
+      return;
+    }
+    const problem = redirectProblem(rule, value);
+    if (problem) {
+      redirectURL.value = rule.targetURL ?? "";
+      if (!isRedirectRule(rule)) {
+        target.value = savedTarget();
+        paintDestination(destination, target.value);
+      }
+      setError(problem);
+      return;
+    }
+    const href = new URL(value).href;
+    redirectURL.value = href;
+    if (href === rule.targetURL) return;
+    rule.targetURL = href;
+    rule.targetProfileDirectory = "";
+    row.dataset.missing = "false";
+    row.dataset.enabled = String(rule.enabled);
+    enabled.checked = rule.enabled;
+    enabled.title = "";
+    markDirty();
+  };
+  redirectURL.addEventListener("blur", commitURL);
+  redirectURL.addEventListener("keydown", (event) => {
+    if (event.isComposing) return;
+    if (event.key === "Enter") { event.preventDefault(); redirectURL.blur(); }
+    if (event.key === "Escape") { redirectURL.value = rule.targetURL ?? ""; redirectURL.blur(); }
   });
 
   const remove = row.querySelector<HTMLButtonElement>(".rule-delete")!;
@@ -373,7 +461,8 @@ function openEditor(opener: HTMLElement): void {
     target.replaceChildren(...profileOptions());
     target.value = currentProfile ?? profiles[0].directory;
     target.setCustomValidity("");
-    paintProfile(element<HTMLElement>("rule-destination"), target.value);
+    element<HTMLInputElement>("rule-url").setCustomValidity("");
+    paintDestination(element<HTMLElement>("rule-destination"), target.value);
     suggestion = null;
     element<HTMLElement>("rule-suggestions").hidden = true;
     updatePatternMode();
@@ -402,16 +491,21 @@ function applyEditor(event: SubmitEvent): void {
   const value = pattern.value.trim();
   pattern.setCustomValidity(!value ? "Enter text to match in the URL." : exact && !isSupportedWebURL(value) ? "Enter a full HTTP or HTTPS URL, such as https://example.com/." : "");
   const target = element<HTMLSelectElement>("rule-target");
-  target.setCustomValidity(profiles.some((profile) => profile.directory === target.value) ? "" : "Choose an available profile.");
+  const redirect = target.value === URL_TARGET;
+  const matchType = element<HTMLSelectElement>("rule-match-type").value as RouteRule["matchType"];
+  const redirectURL = element<HTMLInputElement>("rule-url");
+  target.setCustomValidity(redirect || profiles.some((profile) => profile.directory === target.value) ? "" : "Choose an available profile.");
+  redirectURL.setCustomValidity(redirect ? redirectProblem({ matchType, pattern: value }, redirectURL.value.trim()) : "");
   if (!element<HTMLFormElement>("rule-form").reportValidity()) return;
 
   const rule: RouteRule = {
     id: crypto.randomUUID(),
     name: "",
     enabled: true,
-    matchType: element<HTMLSelectElement>("rule-match-type").value as RouteRule["matchType"],
+    matchType,
     pattern: value,
-    targetProfileDirectory: target.value,
+    targetProfileDirectory: redirect ? "" : target.value,
+    ...(redirect ? { targetURL: new URL(redirectURL.value.trim()).href } : {}),
   };
   config.rules.push(rule);
   closeEditor();
@@ -575,12 +669,12 @@ async function loadRules(): Promise<void> {
 
 async function saveRules(): Promise<void> {
   if (!config || busy || saveUnverified || !isDirty()) return;
-  const invalid = config.rules.find((rule) => !rule.pattern.trim() || (
+  const invalid = config.rules.find((rule) => !rule.pattern.trim() || (isRedirectRule(rule) ? !!redirectProblem(rule, rule.targetURL!) : (
     !profiles.some((profile) => profile.directory === rule.targetProfileDirectory) &&
     !savedConfig?.rules.some((saved) => saved.id === rule.id && saved.targetProfileDirectory === rule.targetProfileDirectory)
-  ));
+  )));
   if (invalid) {
-    setError(`Choose a valid pattern and profile for “${invalid.pattern}”.`);
+    setError(`Choose a valid pattern and destination for “${invalid.pattern}”.`);
     element<HTMLSelectElement>("target-" + invalid.id).focus();
     return;
   }
@@ -678,9 +772,13 @@ function openMenu(select: HTMLSelectElement): void {
     button.disabled = item.disabled;
     button.innerHTML = '<svg aria-hidden="true"><use href="#i-check"/></svg>';
     if (select.classList.contains("rule-target") || select.id === "rule-target") {
-      const dot = textNode("span", "dot", "");
-      paintProfile(dot, item.value);
-      button.append(dot);
+      if (item.value === URL_TARGET) {
+        button.append(redirectIcon());
+      } else {
+        const dot = textNode("span", "dot", "");
+        paintProfile(dot, item.value);
+        button.append(dot);
+      }
     }
     button.append(textNode("span", "menu-label", item.textContent ?? ""));
     button.addEventListener("click", () => {
@@ -799,10 +897,15 @@ document.addEventListener("DOMContentLoaded", () => {
   element<HTMLSelectElement>("rule-target").addEventListener("change", (event) => {
     const target = event.currentTarget as HTMLSelectElement;
     target.setCustomValidity("");
-    paintProfile(element<HTMLElement>("rule-destination"), target.value);
+    paintDestination(element<HTMLElement>("rule-destination"), target.value);
+    if (target.value === URL_TARGET) element<HTMLInputElement>("rule-url").focus();
+  });
+  element<HTMLInputElement>("rule-url").addEventListener("input", (event) => {
+    (event.currentTarget as HTMLInputElement).setCustomValidity("");
   });
   window.addEventListener("beforeunload", (event) => {
-    const inlineDraft = config?.rules.some((rule) => (document.getElementById(`pattern-${rule.id}`) as HTMLInputElement | null)?.value !== rule.pattern);
+    const inlineDraft = config?.rules.some((rule) => (document.getElementById(`pattern-${rule.id}`) as HTMLInputElement | null)?.value !== rule.pattern
+      || (document.getElementById(`url-${rule.id}`) as HTMLInputElement | null)?.value !== (rule.targetURL ?? ""));
     if (inlineDraft || isDirty() || (!element<HTMLFormElement>("rule-form").hidden && editorValues() !== editorSnapshot)) event.preventDefault();
   });
   void loadRules();

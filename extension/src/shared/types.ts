@@ -7,6 +7,8 @@ export interface RouteRule {
   matchType: MatchType;
   pattern: string;
   targetProfileDirectory: string;
+  // When set, matching URLs are redirected here in the same profile instead of routed.
+  targetURL?: string;
 }
 
 export interface RuleSnapshot {

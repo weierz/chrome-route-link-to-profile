@@ -36,7 +36,7 @@ public final class ConfigStore: @unchecked Sendable {
         try withLock {
             let current = try readOrDefault()
             if let knownProfiles {
-                for rule in proposed.rules where !knownProfiles.contains(rule.targetProfileDirectory) {
+                for rule in proposed.rules where !rule.isRedirect && !knownProfiles.contains(rule.targetProfileDirectory) {
                     let retained = current.rules.contains {
                         $0.id == rule.id && $0.targetProfileDirectory == rule.targetProfileDirectory
                     }
@@ -124,7 +124,11 @@ private func validate(_ config: RouterConfig) throws {
         if rule.pattern.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             throw RouterError("Rule '\(rule.name)' needs a URL pattern.")
         }
-        if rule.targetProfileDirectory.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if let targetURL = rule.targetURL, !targetURL.isEmpty {
+            guard Matcher.normalizedWebURL(targetURL) != nil else {
+                throw RouterError("Rule '\(rule.name)' needs an HTTP or HTTPS destination URL.")
+            }
+        } else if rule.targetProfileDirectory.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             throw RouterError("Rule '\(rule.name)' needs a destination profile.")
         }
     }

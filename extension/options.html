@@ -12,6 +12,7 @@
       <symbol id="i-trash" viewBox="0 0 16 16"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.1a1 1 0 0 0 1 .9h3.8a1 1 0 0 0 1-.9l.6-8.1"/></symbol>
       <symbol id="i-grip" viewBox="0 0 16 16"><circle cx="6" cy="4" r="1.1"/><circle cx="10" cy="4" r="1.1"/><circle cx="6" cy="8" r="1.1"/><circle cx="10" cy="8" r="1.1"/><circle cx="6" cy="12" r="1.1"/><circle cx="10" cy="12" r="1.1"/></symbol>
       <symbol id="i-check" viewBox="0 0 16 16"><path d="m3.5 8.5 3 3 6-7"/></symbol>
+      <symbol id="i-redirect" viewBox="0 0 16 16"><path d="M3 8h9.5M9 4.5 12.5 8 9 11.5"/></symbol>
       <symbol id="i-warn" viewBox="0 0 16 16"><path d="M8 2.5 14 13H2z"/><path d="M8 6.5v3m0 1.8v.01"/></symbol>
     </svg>
 
@@ -70,7 +71,7 @@
             <span id="rule-number" class="rule-number" aria-hidden="true"></span>
             <select id="rule-match-type" class="select tag-select" name="matchType" aria-label="Match type"><option value="contains">contains</option><option value="equals">exact</option></select>
             <input id="rule-pattern" class="field mono" name="pattern" type="text" placeholder="example.com" required autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="URL pattern">
-            <span id="rule-destination" class="destination"><span class="dot" aria-hidden="true"></span><select id="rule-target" class="select" name="target" required aria-label="Opens in"></select></span>
+            <span id="rule-destination" class="destination"><span class="dot" aria-hidden="true"></span><svg class="redirect-icon" aria-hidden="true"><use href="#i-redirect"/></svg><select id="rule-target" class="select" name="target" required aria-label="Opens in"></select><input id="rule-url" class="field mono target-url" name="targetURL" type="text" placeholder="https://" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Redirect to URL" hidden></span>
             <div id="rule-suggestions" class="suggestions" role="radiogroup" aria-label="Suggested patterns" hidden></div>
             <span class="composer-actions">
               <button id="cancel-rule-button" class="button" type="button">Cancel</button>
@@ -95,7 +96,7 @@
         <button class="handle" type="button"><span class="rule-number"></span><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
         <select class="select tag-select rule-mode"><option value="contains">contains</option><option value="equals">exact</option></select>
         <input class="field mono rule-pattern" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
-        <span class="destination"><span class="dot" aria-hidden="true"></span><select class="select rule-target"></select></span>
+        <span class="destination"><span class="dot" aria-hidden="true"></span><svg class="redirect-icon" aria-hidden="true"><use href="#i-redirect"/></svg><select class="select rule-target"></select><input class="field mono target-url rule-url" type="text" placeholder="https://" autocomplete="off" autocapitalize="off" spellcheck="false" hidden></span>
         <input class="switch rule-toggle" type="checkbox" role="switch">
         <button class="icon-button rule-delete" type="button" title="Delete rule"><svg aria-hidden="true"><use href="#i-trash"/></svg></button>
       </li>

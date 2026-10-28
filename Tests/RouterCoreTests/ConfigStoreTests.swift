@@ -126,3 +126,28 @@ import Testing
     let permissions = try FileManager.default.attributesOfItem(atPath: store.url.path)[.posixPermissions] as? Int
     #expect(permissions == 0o600)
 }
+
+@Test func redirectRulesNeedAWebURLButNoProfile() throws {
+    let store = ConfigStore(url: try temporaryDirectory().appendingPathComponent("config.json"))
+    var redirect = rule("https://www.deepseek.com/", target: "")
+    redirect.matchType = .equals
+    redirect.targetURL = "https://chat.deepseek.com/"
+    let saved = try store.save(RouterConfig(rules: [redirect]), knownProfiles: ["Default"])
+    #expect(saved.rules == [redirect])
+    #expect(try store.load().rules[0].targetURL == "https://chat.deepseek.com/")
+    redirect.targetURL = "ftp://chat.deepseek.com/"
+    #expect(throws: RouterError.self) { try store.save(RouterConfig(rules: [redirect])) }
+}
+
+@Test func externalLinksFollowRedirectsBeforeChoosingAProfile() throws {
+    var redirect = rule("www.deepseek.com", target: "")
+    redirect.targetURL = "https://chat.deepseek.com/"
+    let routed = rule("chat.deepseek.com", target: "Profile 1")
+    let config = RouterConfig(rules: [redirect, routed])
+    let (url, match) = RouteEngine.resolveRedirects(URL(string: "https://www.deepseek.com/")!, in: config)
+    #expect(url.absoluteString == "https://chat.deepseek.com/")
+    #expect(match == routed)
+    var loop = rule("deepseek.com", target: "")
+    loop.targetURL = "https://chat.deepseek.com/"
+    #expect(RouteEngine.resolveRedirects(URL(string: "https://www.deepseek.com/")!, in: RouterConfig(rules: [loop])).1 == nil)
+}

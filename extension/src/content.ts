@@ -1,5 +1,5 @@
 import { dispositionForClick, isSameDocumentFragment, shouldPreserveNativeClick } from "./shared/link-routing";
-import { findMatchingRule, isSupportedWebURL } from "./shared/matcher";
+import { findMatchingRule, isRedirectRule, isSupportedWebURL } from "./shared/matcher";
 import { isProfileRoutingEnabled } from "./shared/profile-binding";
 import { isRuleSnapshot, parseProfiles } from "./shared/protocol";
 import type { ChromeProfile, RouteResponse, RuleSnapshot } from "./shared/types";
@@ -83,7 +83,8 @@ function handleMouseEvent(event: MouseEvent): void {
   if (!isSupportedWebURL(targetURL) || isSameDocumentFragment(new URL(location.href), targetURL)) return;
 
   const rule = findMatchingRule(targetURL, cachedSnapshot, profiles);
-  if (!rule || !profileBinding || rule.targetProfileDirectory === profileBinding) return;
+  // Redirect rules are applied by the browser as the link navigates.
+  if (!rule || isRedirectRule(rule) || !profileBinding || rule.targetProfileDirectory === profileBinding) return;
 
   event.preventDefault();
   event.stopImmediatePropagation();

@@ -37,6 +37,24 @@ export function suggestionForURL(value: string | undefined): RuleSuggestion | nu
   }
 }
 
+export function isRedirectRule(rule: RouteRule): boolean {
+  return typeof rule.targetURL === "string" && rule.targetURL !== "";
+}
+
+/** A redirect whose destination matches its own pattern would redirect forever. */
+export function redirectLoops(rule: RouteRule, targetURL = rule.targetURL ?? ""): boolean {
+  try {
+    return matchesRule({ ...rule, enabled: true }, new URL(targetURL));
+  } catch {
+    return false;
+  }
+}
+
+/** Redirect rules need no profile; routing rules need their destination to exist. */
+export function hasAvailableTarget(rule: RouteRule, profiles?: ChromeProfile[]): boolean {
+  return isRedirectRule(rule) || !profiles || profiles.some((profile) => profile.directory === rule.targetProfileDirectory);
+}
+
 export function matchesRule(rule: RouteRule, url: URL): boolean {
   if (!rule.enabled || !isSupportedWebURL(url)) return false;
   const pattern = rule.pattern.trim();
@@ -55,7 +73,7 @@ export function findMatchingRule(urlValue: string | URL, snapshot: RuleSnapshot 
   try {
     const url = typeof urlValue === "string" ? new URL(urlValue) : urlValue;
     if (!isSupportedWebURL(url)) return null;
-    return snapshot.rules.find((rule) => (!profiles || profiles.some((profile) => profile.directory === rule.targetProfileDirectory)) && matchesRule(rule, url)) ?? null;
+    return snapshot.rules.find((rule) => hasAvailableTarget(rule, profiles) && matchesRule(rule, url)) ?? null;
   } catch {
     return null;
   }

@@ -1,11 +1,11 @@
-import { isSupportedWebURL, normalizedURLString } from "./matcher";
+import { hasAvailableTarget, isRedirectRule, isSupportedWebURL, normalizedURLString, redirectLoops } from "./matcher";
 import type { ChromeProfile, RuleSnapshot } from "./types";
 
 export interface NavigationRoutingRule {
   id: number;
   priority: number;
   action:
-    | { type: "redirect"; redirect: { regexSubstitution: string } }
+    | { type: "redirect"; redirect: { regexSubstitution: string } | { url: string } }
     | { type: "allow" };
   condition: {
     regexFilter: string;
@@ -31,29 +31,35 @@ function regexForRule(matchType: "contains" | "equals", pattern: string): string
   return normalized ? `^(${escapedRegexLiteral(normalized)})$` : null;
 }
 
+// URL redirects apply in every profile; profile routing needs this profile identified and routing on.
 export function buildNavigationRoutingRules(
   snapshot: RuleSnapshot | null,
   profileBinding: string | null,
   routePageURL: string,
   profiles?: ChromeProfile[],
+  routeProfiles = true,
 ): NavigationRoutingRule[] {
-  if (!snapshot?.enabled || !profileBinding) return [];
+  if (!snapshot?.enabled) return [];
 
   const rules: NavigationRoutingRule[] = [];
   for (const [index, rule] of snapshot.rules.entries()) {
     if (rules.length >= MAX_NAVIGATION_RULES) break;
-    if (!rule.enabled || (profiles && !profiles.some((profile) => profile.directory === rule.targetProfileDirectory))) continue;
+    if (!rule.enabled || !hasAvailableTarget(rule, profiles)) continue;
+    const redirect = isRedirectRule(rule);
+    if (redirect ? !isSupportedWebURL(rule.targetURL!) || redirectLoops(rule) : !profileBinding || !routeProfiles) continue;
     const regexFilter = regexForRule(rule.matchType, rule.pattern);
     if (!regexFilter) continue;
     rules.push({
       id: index + 1,
       priority: snapshot.rules.length - index,
-      action: rule.targetProfileDirectory === profileBinding
-        ? { type: "allow" }
-        : {
-            type: "redirect",
-            redirect: { regexSubstitution: `${routePageURL}?url=\\1` },
-          },
+      action: redirect
+        ? { type: "redirect", redirect: { url: new URL(rule.targetURL!).href } }
+        : rule.targetProfileDirectory === profileBinding
+          ? { type: "allow" }
+          : {
+              type: "redirect",
+              redirect: { regexSubstitution: `${routePageURL}?url=\\1` },
+            },
       condition: {
         regexFilter,
         isUrlFilterCaseSensitive: rule.matchType === "equals",

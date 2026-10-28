@@ -22,7 +22,7 @@ public struct RouteEngine: Sendable {
         guard let rule = Matcher.findMatchingRule(url.absoluteString, in: config) else {
             return RouteOutcome(opened: false, targetProfileDirectory: nil, reason: "noMatch")
         }
-        if rule.targetProfileDirectory != expectedTarget {
+        if rule.isRedirect || rule.targetProfileDirectory != expectedTarget {
             return RouteOutcome(opened: false, targetProfileDirectory: nil, reason: "staleSnapshot")
         }
         if source == rule.targetProfileDirectory {
@@ -32,20 +32,37 @@ public struct RouteEngine: Sendable {
         return RouteOutcome(opened: true, targetProfileDirectory: rule.targetProfileDirectory, reason: "matched")
     }
 
-    /// Opens a link another app handed over: in its rule's profile, otherwise normally.
+    /// Opens a link another app handed over: after any redirects, in its rule's profile,
+    /// otherwise normally.
     public func routeExternal(_ url: URL) throws -> RouteOutcome {
-        if var config = try? store.load(), (try? retainAvailableTargets(&config)) != nil,
-           let rule = Matcher.findMatchingRule(url.absoluteString, in: config),
-           (try? launcher.launch(url, profileDirectory: rule.targetProfileDirectory)) != nil {
-            return RouteOutcome(opened: true, targetProfileDirectory: rule.targetProfileDirectory, reason: "matched")
+        var url = url
+        if var config = try? store.load(), (try? retainAvailableTargets(&config)) != nil {
+            let (resolved, rule) = Self.resolveRedirects(url, in: config)
+            url = resolved
+            if let rule, (try? launcher.launch(url, profileDirectory: rule.targetProfileDirectory)) != nil {
+                return RouteOutcome(opened: true, targetProfileDirectory: rule.targetProfileDirectory, reason: "matched")
+            }
         }
         try launcher.launchNormally(url)
         return RouteOutcome(opened: true, targetProfileDirectory: nil, reason: "chromeNormal")
     }
 
+    /// Follows redirect rules, as the browser would, to the URL to open and its profile rule.
+    /// Stops at a few hops so rules that redirect to each other cannot loop.
+    static func resolveRedirects(_ url: URL, in config: RouterConfig) -> (URL, RouteRule?) {
+        var url = url
+        for _ in 0..<5 {
+            guard let rule = Matcher.findMatchingRule(url.absoluteString, in: config) else { return (url, nil) }
+            guard rule.isRedirect else { return (url, rule) }
+            guard let next = rule.targetURL.flatMap(URL.init(string:)), next != url else { return (url, nil) }
+            url = next
+        }
+        return (url, nil)
+    }
+
     // A rule whose destination profile is unavailable must not mask a later rule.
     private func retainAvailableTargets(_ config: inout RouterConfig) throws {
         let available = Set(try discovery.profiles().map(\.directory))
-        config.rules.removeAll { !available.contains($0.targetProfileDirectory) }
+        config.rules.removeAll { !$0.isRedirect && !available.contains($0.targetProfileDirectory) }
     }
 }

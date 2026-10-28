@@ -91,3 +91,27 @@ describe("top-level navigation routing", () => {
     expect(originalURLFromRoutePage(`${routePageURL}?url=not-a-url`, routePageURL)).toBeNull();
   });
 });
+
+describe("URL redirect rules", () => {
+  const redirectSnapshot: RuleSnapshot = {
+    ...snapshot,
+    rules: [
+      { id: "deepseek", name: "", enabled: true, matchType: "equals", pattern: "https://www.deepseek.com/", targetProfileDirectory: "", targetURL: "https://chat.deepseek.com/" },
+      { id: "loop", name: "", enabled: true, matchType: "contains", pattern: "loop.example", targetProfileDirectory: "", targetURL: "https://loop.example/next" },
+      snapshot.rules[1],
+    ],
+  };
+
+  test("redirect to their URL and skip ones that would redirect to themselves", () => {
+    const rules = buildNavigationRoutingRules(redirectSnapshot, "Default", routePageURL, [{ directory: "Default", displayName: "Me" }, { directory: "Profile 2", displayName: "Work" }]);
+    expect(rules).toHaveLength(2);
+    expect(rules[0].action).toEqual({ type: "redirect", redirect: { url: "https://chat.deepseek.com/" } });
+    expect(rules[0].priority).toBeGreaterThan(rules[1].priority);
+  });
+
+  test("apply without an identified profile or with profile routing off", () => {
+    expect(buildNavigationRoutingRules(redirectSnapshot, null, routePageURL).map((rule) => rule.id)).toEqual([1]);
+    expect(buildNavigationRoutingRules(redirectSnapshot, "Default", routePageURL, undefined, false).map((rule) => rule.id)).toEqual([1]);
+    expect(buildNavigationRoutingRules({ ...redirectSnapshot, enabled: false }, "Default", routePageURL)).toEqual([]);
+  });
+});
