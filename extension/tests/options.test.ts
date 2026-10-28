@@ -432,13 +432,36 @@ describe("toolbar site suggestion", () => {
     }
   });
 
-  test("highlights an existing matching rule instead of suggesting a duplicate", async () => {
+  test("a site an existing rule covers highlights that rule and suggests this exact page", async () => {
     const ui = await setup();
     try {
       const { document } = ui.window;
+      await ui.suggest("https://docs.example.com/guide?x=1");
+      expect((document.getElementById("rule-form") as unknown as HTMLFormElement).hidden).toBe(false);
+      expect((document.getElementById("rule-pattern") as unknown as HTMLInputElement).value).toBe("https://docs.example.com/guide");
+      expect((document.getElementById("rule-match-type") as unknown as HTMLSelectElement).value).toBe("equals");
+      expect([...document.querySelectorAll(".suggestion")].map((chip) => chip.getAttribute("aria-checked"))).toEqual(["false", "true"]);
+      expect(document.querySelector('[data-id="one"]')!.classList.contains("suggested")).toBe(true);
+    } finally {
+      await ui.window.happyDOM.close();
+    }
+  });
+
+  test("a page with its own exact rule only highlights that rule", async () => {
+    const ui = await setup();
+    try {
+      const { document } = ui.window;
+      (document.getElementById("add-rule-button") as unknown as HTMLButtonElement).click();
+      const pattern = document.getElementById("rule-pattern") as unknown as HTMLInputElement;
+      pattern.value = "https://docs.example.com/guide";
+      (document.getElementById("rule-match-type") as unknown as HTMLSelectElement).value = "equals";
+      (document.getElementById("apply-rule-button") as unknown as HTMLButtonElement).click();
+      await ui.flush();
+      ui.finish(); await ui.flush();
+      const exactId = ui.writes.at(-1)!.rules.find((rule) => rule.matchType === "equals")!.id;
       await ui.suggest("https://docs.example.com/guide");
       expect((document.getElementById("rule-form") as unknown as HTMLFormElement).hidden).toBe(true);
-      expect(document.querySelector('[data-id="one"]')!.classList.contains("suggested")).toBe(true);
+      expect(document.querySelector(`[data-id="${exactId}"]`)!.classList.contains("suggested")).toBe(true);
     } finally {
       await ui.window.happyDOM.close();
     }

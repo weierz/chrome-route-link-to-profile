@@ -651,23 +651,24 @@ function highlightRule(id: string): void {
   highlightTimer = setTimeout(() => row.classList.remove("suggested"), 2400);
 }
 
-// Shows the rule for the tab the toolbar was clicked on, or starts one from its domain.
+// Starts a rule for the tab the toolbar was clicked on: its domain, or this exact page when a
+// rule already covers the site. A rule for exactly this page is highlighted instead.
 function suggestRule(next: RuleSuggestion): void {
   if (!config) return;
   const url = new URL(next.url);
-  const existing = config.rules.find((rule) => matchesRule({ ...rule, enabled: true }, url));
-  if (existing) {
-    highlightRule(existing.id);
-    return;
-  }
+  const matching = config.rules.filter((rule) => matchesRule({ ...rule, enabled: true }, url));
+  const exact = matching.find((rule) => rule.matchType === "equals");
+  const existing = exact ?? matching[0];
+  if (existing) highlightRule(existing.id);
+  if (exact) return;
   const form = element<HTMLFormElement>("rule-form");
   if (!form.hidden && editorValues() !== editorSnapshot) return; // Keep a draft the user is typing.
   openEditor(element<HTMLButtonElement>("add-rule-button"));
   if (form.hidden) return;
   suggestion = next;
-  element<HTMLSelectElement>("rule-match-type").value = "contains";
+  element<HTMLSelectElement>("rule-match-type").value = existing ? "equals" : "contains";
   const pattern = element<HTMLInputElement>("rule-pattern");
-  pattern.value = next.domain;
+  pattern.value = existing ? next.fullURL : next.domain;
   updatePatternMode();
   renderSuggestions();
   editorSnapshot = editorValues();
