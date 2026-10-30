@@ -158,6 +158,18 @@ describe("URL redirect rules", () => {
     expect(buildNavigationRoutingRules(converting, "Default", routePageURL, undefined, false)).toEqual([]);
   });
 
+  test("skip conversions that loop through other rules", () => {
+    const looping: RuleSnapshot = {
+      ...snapshot,
+      rules: [
+        { id: "x", name: "", enabled: true, matchType: "contains", pattern: "x.com", targetProfileDirectory: "Default", targetURL: "https://twitter.com/" },
+        { id: "twitter", name: "", enabled: true, matchType: "startsWith", pattern: "twitter.com/", targetProfileDirectory: "Default", targetURL: "https://x.com/" },
+        { id: "ok", name: "", enabled: true, matchType: "contains", pattern: "old.example", targetProfileDirectory: "Default", targetURL: "https://new.example/" },
+      ],
+    };
+    expect(buildNavigationRoutingRules(looping, "Default", routePageURL).map((rule) => rule.id)).toEqual([3]);
+  });
+
   test("apply without an identified profile or with profile routing off", () => {
     expect(buildNavigationRoutingRules(redirectSnapshot, null, routePageURL).map((rule) => rule.id)).toEqual([1]);
     expect(buildNavigationRoutingRules(redirectSnapshot, "Default", routePageURL, undefined, false).map((rule) => rule.id)).toEqual([1]);

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { findMatchingRule, matchesRule, normalizedURLString, shadowingRule, shadows } from "../src/shared/matcher";
+import { conversionLoop, findMatchingRule, firstConversionLoop, matchesRule, normalizedURLString, shadowingRule, shadows } from "../src/shared/matcher";
 import type { RouteRule, RuleSnapshot } from "../src/shared/types";
 
 interface MatchingFixture {
@@ -51,6 +51,29 @@ test("missing destinations are skipped without masking a later available match",
   const config = { schemaVersion: 1, revision: 1, enabled: true, rules: [missing, valid] };
   expect(findMatchingRule("https://example.com/", config, [{ directory: "Default", displayName: "Personal" }])?.id).toBe("valid");
   expect(findMatchingRule("https://example.com/", { ...config, rules: [missing] }, [])).toBeNull();
+});
+
+describe("conversion loops", () => {
+  const rule = (id: string, matchType: RouteRule["matchType"], pattern: string, targetURL?: string): RouteRule =>
+    ({ id, name: "", enabled: true, matchType, pattern, targetProfileDirectory: "Default", ...(targetURL ? { targetURL } : {}) });
+
+  test("finds a rule that converts to its own pattern and cycles across rules", () => {
+    const self = rule("self", "contains", "deepseek.com", "https://chat.deepseek.com/");
+    expect(conversionLoop([self], self)).toEqual([self, self]);
+    const a = rule("a", "contains", "x.com", "https://twitter.com/");
+    const b = rule("b", "startsWith", "twitter.com/", "https://mobile.example/");
+    const c = rule("c", "contains", "mobile.example", "https://x.com/");
+    expect(conversionLoop([a, b, c], a)).toEqual([a, b, c, a]);
+    expect(firstConversionLoop([b, c, a])).toEqual([b, c, a, b]);
+  });
+
+  test("conversions that settle, or reach a rule that doesn't convert first, are fine", () => {
+    const a = rule("a", "contains", "x.com", "https://twitter.com/");
+    const b = rule("b", "startsWith", "twitter.com/", "https://x.com/");
+    expect(conversionLoop([rule("plain", "contains", "twitter.com"), a, b], a)).toBeNull();
+    expect(firstConversionLoop([a, { ...b, enabled: false }])).toBeNull();
+    expect(conversionLoop([a], a)).toBeNull();
+  });
 });
 
 describe("shadowed rules", () => {

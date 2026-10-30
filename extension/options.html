@@ -12,7 +12,7 @@
       <symbol id="i-trash" viewBox="0 0 16 16"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.1a1 1 0 0 0 1 .9h3.8a1 1 0 0 0 1-.9l.6-8.1"/></symbol>
       <symbol id="i-grip" viewBox="0 0 16 16"><circle cx="6" cy="4" r="1.1"/><circle cx="10" cy="4" r="1.1"/><circle cx="6" cy="8" r="1.1"/><circle cx="10" cy="8" r="1.1"/><circle cx="6" cy="12" r="1.1"/><circle cx="10" cy="12" r="1.1"/></symbol>
       <symbol id="i-check" viewBox="0 0 16 16"><path d="m3.5 8.5 3 3 6-7"/></symbol>
-      <symbol id="i-redirect" viewBox="0 0 16 16"><path d="M3 8h9.5M9 4.5 12.5 8 9 11.5"/></symbol>
+      <symbol id="i-convert" viewBox="0 0 16 16"><path d="M4 3v5.5a1.5 1.5 0 0 0 1.5 1.5h7M10 7l2.5 3-2.5 3"/></symbol>
       <symbol id="i-warn" viewBox="0 0 16 16"><path d="M8 2.5 14 13H2z"/><path d="M8 6.5v3m0 1.8v.01"/></symbol>
     </svg>
 
@@ -60,12 +60,15 @@
         </div>
 
         <div class="table">
-          <div class="table-head" aria-hidden="true"><span>#</span><span>Match</span><span>URL pattern</span><span>Convert to</span><span>Opens in</span><span>On</span><span></span></div>
+          <div class="table-head" aria-hidden="true"><span>#</span><span>Match</span><span>URL pattern</span><span>Opens in</span><span>On</span><span></span></div>
           <form id="rule-form" class="composer" aria-label="New rule" hidden>
             <span id="rule-number" class="rule-number" aria-hidden="true">1</span>
             <select id="rule-match-type" class="select tag-select" name="matchType" aria-label="Match type"><option value="contains">contains</option><option value="startsWith">starts with</option><option value="equals">exact</option><option value="regex">regex</option></select>
-            <input id="rule-pattern" class="field mono" name="pattern" type="text" placeholder="example.com" required autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="URL pattern" role="combobox" aria-autocomplete="list" aria-controls="pattern-menu" aria-expanded="false">
-            <span id="rule-convert" class="convert"><svg aria-hidden="true"><use href="#i-redirect"/></svg><input id="rule-url" class="field mono rule-url" name="targetURL" type="text" placeholder="Same URL" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Convert to URL"></span>
+            <span class="pattern-stack">
+              <input id="rule-pattern" class="field mono" name="pattern" type="text" placeholder="example.com" required autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="URL pattern" role="combobox" aria-autocomplete="list" aria-controls="pattern-menu" aria-expanded="false">
+              <span id="rule-convert" class="convert-line"><svg aria-hidden="true"><use href="#i-convert"/></svg><input id="rule-url" class="field mono rule-url" name="targetURL" type="text" placeholder="Same URL" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Convert to URL" aria-describedby="rule-url-error"></span>
+              <span id="rule-url-error" class="url-error" role="alert" hidden></span>
+            </span>
             <span id="rule-destination" class="destination"><span class="dot" aria-hidden="true"></span><select id="rule-target" class="select" name="target" aria-label="Opens in"></select></span>
             <div id="rule-suggestions" class="suggestions" role="radiogroup" aria-label="Suggested patterns" hidden></div>
             <span class="composer-actions">
@@ -97,8 +100,11 @@
       <li class="rule-row">
         <button class="handle" type="button"><span class="rule-number"></span><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
         <select class="select tag-select rule-mode"><option value="contains">contains</option><option value="startsWith">starts with</option><option value="equals">exact</option><option value="regex">regex</option></select>
-        <span class="pattern-cell"><input class="field mono rule-pattern" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="shadow-warning" type="button" hidden><svg aria-hidden="true"><use href="#i-warn"/></svg></button></span>
-        <span class="convert"><svg aria-hidden="true"><use href="#i-redirect"/></svg><input class="field mono rule-url" type="text" placeholder="Same URL" autocomplete="off" autocapitalize="off" spellcheck="false"></span>
+        <span class="pattern-stack">
+          <span class="pattern-cell"><input class="field mono rule-pattern" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="shadow-warning" type="button" hidden><svg aria-hidden="true"><use href="#i-warn"/></svg></button><button class="add-convert" type="button" title="Convert to another URL"><svg aria-hidden="true"><use href="#i-convert"/></svg></button></span>
+          <span class="convert-line" hidden><svg aria-hidden="true"><use href="#i-convert"/></svg><input class="field mono rule-url" type="text" placeholder="https://example.com/" autocomplete="off" autocapitalize="off" spellcheck="false"></span>
+          <span class="url-error" role="alert" hidden></span>
+        </span>
         <span class="destination"><span class="dot" aria-hidden="true"></span><select class="select rule-target"></select></span>
         <input class="switch rule-toggle" type="checkbox" role="switch">
         <button class="icon-button rule-delete" type="button" title="Delete rule"><svg aria-hidden="true"><use href="#i-trash"/></svg></button>

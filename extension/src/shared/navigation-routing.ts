@@ -1,4 +1,4 @@
-import { compiledRegex, hasAvailableTarget, hasTargetURL, isRedirectRule, isSupportedWebURL, normalizedURLString, redirectLoops } from "./matcher";
+import { compiledRegex, conversionLoop, hasAvailableTarget, hasTargetURL, isRedirectRule, isSupportedWebURL, normalizedURLString } from "./matcher";
 import type { ChromeProfile, MatchType, RuleSnapshot } from "./types";
 
 export interface NavigationRoutingRule {
@@ -57,7 +57,8 @@ export function buildNavigationRoutingRules(
     if (rules.length >= MAX_NAVIGATION_RULES) break;
     if (!rule.enabled || !hasAvailableTarget(rule, profiles)) continue;
     const convert = hasTargetURL(rule);
-    if (convert && (!isSupportedWebURL(rule.targetURL!) || redirectLoops(rule))) continue;
+    // A conversion that leads back to itself, directly or through other rules, is never installed.
+    if (convert && (!isSupportedWebURL(rule.targetURL!) || conversionLoop(snapshot.rules, rule, profiles))) continue;
     if (!isRedirectRule(rule) && (!profileBinding || !routeProfiles)) continue;
     const regexFilter = regexForRule(rule.matchType, rule.pattern);
     if (!regexFilter) continue;

@@ -68,6 +68,37 @@ export function redirectLoops(rule: RouteRule, targetURL = rule.targetURL ?? "")
 }
 
 /** Redirect-only rules need no profile; routing rules need their destination to exist. */
+/**
+ * Follows `start`'s converted URL through `rules` the way navigation does (the first matching
+ * rule wins, and its conversion is matched again) and returns the rules that would keep
+ * converting each other, or null when the conversions settle. `start` must be in `rules`.
+ */
+export function conversionLoop(rules: RouteRule[], start: RouteRule, profiles?: ChromeProfile[]): RouteRule[] | null {
+  if (redirectLoops(start)) return [start, start];
+  const chain = [start];
+  let href = start.targetURL ?? "";
+  for (;;) {
+    let url: URL;
+    try { url = new URL(href); } catch { return null; }
+    const next = rules.find((rule) => hasAvailableTarget(rule, profiles) && matchesRule(rule, url));
+    if (!next || !hasTargetURL(next)) return null;
+    const seen = chain.indexOf(next);
+    if (seen >= 0) return [...chain.slice(seen), next];
+    chain.push(next);
+    href = next.targetURL!;
+  }
+}
+
+/** The first redirect loop among the enabled converting rules, if any. */
+export function firstConversionLoop(rules: RouteRule[], profiles?: ChromeProfile[]): RouteRule[] | null {
+  for (const rule of rules) {
+    if (!rule.enabled || !hasTargetURL(rule) || !hasAvailableTarget(rule, profiles)) continue;
+    const loop = conversionLoop(rules, rule, profiles);
+    if (loop) return loop;
+  }
+  return null;
+}
+
 export function hasAvailableTarget(rule: RouteRule, profiles?: ChromeProfile[]): boolean {
   return isRedirectRule(rule) || !profiles || profiles.some((profile) => profile.directory === rule.targetProfileDirectory);
 }

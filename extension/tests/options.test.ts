@@ -193,7 +193,7 @@ test("dropdowns open a styled menu that changes the underlying select", async ()
     const menu = doc.getElementById("select-menu")!;
     expect(menu.hasAttribute("hidden")).toBe(false);
     const items = [...menu.querySelectorAll(".menu-item")];
-    expect(items.map((item) => item.textContent)).toEqual(["Personal", "Work", "Current profile"]);
+    expect(items.map((item) => item.textContent)).toEqual(["Personal", "Work"]);
     expect(items[0].getAttribute("aria-selected")).toBe("true");
     items[1].dispatchEvent(new ui.window.Event("click"));
     await ui.flush();
@@ -204,39 +204,110 @@ test("dropdowns open a styled menu that changes the underlying select", async ()
   } finally { await ui.window.happyDOM.close(); }
 });
 
-test("a rule converts its URL beside the profile it opens in", async () => {
+test("a rule converts its URL on a line under its pattern", async () => {
   const ui = await setup();
   try {
     const doc = ui.window.document;
-    const target = doc.getElementById("target-one") as unknown as HTMLSelectElement;
+    const row = doc.querySelector('[data-id="one"]')!;
+    const line = row.querySelector(".convert-line") as unknown as HTMLElement;
+    const add = row.querySelector(".add-convert") as unknown as HTMLButtonElement;
     const url = doc.getElementById("url-one") as unknown as HTMLInputElement;
-    expect(url.value).toBe("");
-    target.value = "";
-    target.dispatchEvent(new ui.window.Event("change") as unknown as Event);
-    await ui.flush();
-    expect(target.value).toBe("Default");
-    expect(ui.writes).toHaveLength(0);
+    const error = row.querySelector(".url-error") as unknown as HTMLElement;
+    expect(line.hidden).toBe(true);
+    add.click();
+    expect(line.hidden).toBe(false);
+    url.dispatchEvent(new ui.window.Event("blur") as unknown as Event);
+    expect(line.hidden).toBe(true);
+    add.click();
     url.value = "https://www.example.com/";
     url.dispatchEvent(new ui.window.Event("blur") as unknown as Event);
     await ui.flush();
     expect(ui.writes).toHaveLength(0);
-    expect(doc.getElementById("connection-message")!.textContent).toContain("converted again");
-    expect(url.value).toBe("");
+    expect(error.textContent).toContain("converted again");
+    expect(url.value).toBe("https://www.example.com/");
     url.value = "https://chat.deepseek.com";
+    url.dispatchEvent(new ui.window.Event("input") as unknown as Event);
+    expect(error.hidden).toBe(true);
     url.dispatchEvent(new ui.window.Event("blur") as unknown as Event);
     await ui.flush();
     expect(ui.writes.at(-1)!.rules[0]).toMatchObject({ targetProfileDirectory: "Default", targetURL: "https://chat.deepseek.com/" });
     ui.finish(); await ui.flush();
-    target.value = "";
-    target.dispatchEvent(new ui.window.Event("change") as unknown as Event);
+    const saved = doc.getElementById("url-one") as unknown as HTMLInputElement;
+    expect(saved.value).toBe("https://chat.deepseek.com/");
+    expect((saved.closest(".convert-line") as unknown as HTMLElement).hidden).toBe(false);
+    saved.value = "";
+    saved.dispatchEvent(new ui.window.Event("blur") as unknown as Event);
     await ui.flush();
-    expect(ui.writes.at(-1)!.rules[0]).toMatchObject({ targetProfileDirectory: "", targetURL: "https://chat.deepseek.com/" });
+    expect(ui.writes.at(-1)!.rules[0].targetURL).toBeUndefined();
     ui.finish(); await ui.flush();
+  } finally { await ui.window.happyDOM.close(); }
+});
+
+test("conversions that would send URLs back and forth between rules are refused", async () => {
+  const ui = await setup(false, { snapshot: { schemaVersion: 1, revision: 1, enabled: true, rules: [
+    { id: "x", name: "", enabled: true, matchType: "startsWith", pattern: "twitter.com/", targetProfileDirectory: "Default", targetURL: "https://x.com/" },
+    { id: "one", name: "", enabled: true, matchType: "contains", pattern: "example.com", targetProfileDirectory: "Default" },
+  ] } });
+  try {
+    const doc = ui.window.document;
+    doc.getElementById("add-rule-button")!.dispatchEvent(new ui.window.Event("click"));
+    (doc.getElementById("rule-match-type") as unknown as HTMLSelectElement).value = "contains";
+    (doc.getElementById("rule-pattern") as unknown as HTMLInputElement).value = "x.com";
+    (doc.getElementById("rule-url") as unknown as HTMLInputElement).value = "https://twitter.com/";
+    doc.getElementById("rule-form")!.dispatchEvent(new ui.window.Event("submit", { cancelable: true }));
+    await ui.flush();
+    expect(ui.writes).toHaveLength(0);
+    expect(doc.getElementById("rule-url-error")!.textContent).toBe("Rules 1 → 2 → 1 would keep converting each other’s URLs.");
+    doc.getElementById("cancel-rule-button")!.dispatchEvent(new ui.window.Event("click"));
+
+    const url = doc.getElementById("url-one") as unknown as HTMLInputElement;
+    (doc.querySelector('[data-id="one"] .add-convert') as unknown as HTMLButtonElement).click();
+    url.value = "https://twitter.com/";
+    url.dispatchEvent(new ui.window.Event("blur") as unknown as Event);
+    await ui.flush();
+    expect(ui.writes).toHaveLength(1);
+    ui.finish(); await ui.flush();
+
+    const xURL = doc.getElementById("url-x") as unknown as HTMLInputElement;
+    xURL.value = "https://www.example.com/";
+    xURL.dispatchEvent(new ui.window.Event("blur") as unknown as Event);
+    await ui.flush();
+    expect(ui.writes).toHaveLength(1);
+    expect(doc.querySelector('[data-id="x"] .url-error')!.textContent).toBe("Rules 1 → 2 → 1 would keep converting each other’s URLs.");
+    expect(xURL.getAttribute("aria-invalid")).toBe("true");
+    xURL.dispatchEvent(new ui.window.KeyboardEvent("keydown", { key: "Escape" }) as unknown as Event);
+    expect(xURL.value).toBe("https://x.com/");
+
+    const pattern = doc.getElementById("pattern-one") as unknown as HTMLInputElement;
+    pattern.value = "x.com";
+    pattern.dispatchEvent(new ui.window.Event("blur") as unknown as Event);
+    await ui.flush();
+    expect(ui.writes).toHaveLength(1);
+    expect(pattern.value).toBe("example.com");
+    expect(doc.getElementById("connection-message")!.textContent).toContain("keep converting");
+  } finally { await ui.window.happyDOM.close(); }
+});
+
+test("an older rule without a profile asks for one but keeps converting", async () => {
+  const ui = await setup(false, { snapshot: { schemaVersion: 1, revision: 1, enabled: true, rules: [
+    { id: "legacy", name: "", enabled: true, matchType: "equals", pattern: "https://www.deepseek.com/", targetProfileDirectory: "", targetURL: "https://chat.deepseek.com/" },
+  ] } });
+  try {
+    const doc = ui.window.document;
+    const target = doc.getElementById("target-legacy") as unknown as HTMLSelectElement;
+    expect([...target.options].map((item) => item.textContent)).toEqual(["Choose profile", "Personal", "Work"]);
+    expect((doc.getElementById("toggle-legacy") as unknown as HTMLInputElement).checked).toBe(true);
+    const url = doc.getElementById("url-legacy") as unknown as HTMLInputElement;
     url.value = "";
     url.dispatchEvent(new ui.window.Event("blur") as unknown as Event);
     await ui.flush();
-    expect(url.value).toBe("https://chat.deepseek.com/");
-    expect(doc.getElementById("connection-message")!.textContent).toContain("Choose a profile");
+    expect(ui.writes).toHaveLength(0);
+    expect(doc.querySelector('[data-id="legacy"] .url-error')!.textContent).toContain("Choose a profile");
+    target.value = "Profile 1";
+    target.dispatchEvent(new ui.window.Event("change") as unknown as Event);
+    await ui.flush();
+    expect(ui.writes.at(-1)!.rules[0]).toMatchObject({ targetProfileDirectory: "Profile 1", targetURL: "https://chat.deepseek.com/" });
+    ui.finish(); await ui.flush();
   } finally { await ui.window.happyDOM.close(); }
 });
 

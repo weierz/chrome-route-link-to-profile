@@ -1,4 +1,4 @@
-import { compiledRegex, hasTargetURL, isSupportedWebURL, matchesRule, redirectLoops, RULE_SUGGESTION_KEY, shadowingRule, suggestionForURL, type RuleSuggestion } from "./shared/matcher";
+import { compiledRegex, firstConversionLoop, hasTargetURL, isSupportedWebURL, matchesRule, RULE_SUGGESTION_KEY, shadowingRule, suggestionForURL, type RuleSuggestion } from "./shared/matcher";
 import type { ChromeProfile, ExtensionStatus, RouteRule, RouterConfig, RuleSnapshot } from "./shared/types";
 
 let config: RouterConfig | null = null;
@@ -98,11 +98,11 @@ function profileLabel(profile: ChromeProfile): string {
   return duplicate ? `${profile.displayName} · ${profile.directory}` : profile.displayName;
 }
 
-// The profile a link was opened in; only rules that convert the URL can stay there.
-const CURRENT_PROFILE = "";
+// Older rules that only convert have no profile. They keep converting until one is chosen.
+const NO_PROFILE = "";
 
 function profileOptions(): HTMLOptionElement[] {
-  return [...profiles.map((profile) => option(profile.directory, profileLabel(profile))), option(CURRENT_PROFILE, "Current profile")];
+  return profiles.map((profile) => option(profile.directory, profileLabel(profile)));
 }
 
 /** Why `value` can't be a pattern of this match type, or "" when it can. */
@@ -113,18 +113,27 @@ function patternProblem(matchType: RouteRule["matchType"], value: string): strin
   return "";
 }
 
-/** Why `value` can't be the URL `rule` converts to, or "" when it can. */
-function conversionProblem(rule: Pick<RouteRule, "matchType" | "pattern">, value: string): string {
-  if (!isSupportedWebURL(value)) return "Enter a full HTTP or HTTPS URL to convert to.";
-  if (redirectLoops({ ...rule, id: "", name: "", enabled: true, targetProfileDirectory: "" }, value)) {
-    return "That URL matches this rule’s pattern, so it would be converted again.";
-  }
-  return "";
+/** Why these rules can't be saved together because conversions would loop, or "". */
+function loopProblem(rules: RouteRule[]): string {
+  const loop = firstConversionLoop(rules, profiles);
+  if (!loop) return "";
+  if (loop.length === 2 && loop[0] === loop[1]) return "That URL matches this rule’s pattern, so it would be converted again.";
+  return `Rules ${loop.map((rule) => rules.indexOf(rule) + 1).join(" → ")} would keep converting each other’s URLs.`;
 }
 
-/** Whether the rule can open somewhere: in an existing profile, or converted in the current one. */
+/**
+ * Why `changed` can't replace `original` (or, without one, be added first), judged by its
+ * converted URL and by every redirect loop the change would create. "" when it can.
+ */
+function conversionProblem(changed: RouteRule, original: RouteRule | null = null): string {
+  if (hasTargetURL(changed) && !isSupportedWebURL(changed.targetURL!)) return "Enter a full HTTP or HTTPS URL to convert to.";
+  const rules = config?.rules ?? [];
+  return loopProblem(original ? rules.map((rule) => rule === original ? changed : rule) : [changed, ...rules]);
+}
+
+/** Whether the rule can open somewhere: in an existing profile, or, for an older rule, by converting. */
 function hasDestination(rule: RouteRule): boolean {
-  return rule.targetProfileDirectory === CURRENT_PROFILE
+  return rule.targetProfileDirectory === NO_PROFILE
     ? hasTargetURL(rule)
     : profiles.some((profile) => profile.directory === rule.targetProfileDirectory);
 }
@@ -136,7 +145,7 @@ function fromTemplate<T extends HTMLElement>(id: string): T {
 /** Colors `container` (and the dot inside it) by the profile's position in the list. */
 function paintProfile(container: HTMLElement, directory: string): void {
   const index = profiles.findIndex((profile) => profile.directory === directory);
-  container.dataset.color = directory === CURRENT_PROFILE ? "current" : index < 0 ? "missing" : String(index % 8);
+  container.dataset.color = directory === NO_PROFILE ? "current" : index < 0 ? "missing" : String(index % 8);
 }
 
 function textNode(tag: string, className: string, text: string): HTMLElement {
@@ -217,7 +226,7 @@ function renderRule(rule: RouteRule, index: number, rules: RouteRule[]): HTMLLIE
       setError("URL unchanged. " + patternProblem(rule.matchType, value));
       return;
     }
-    const problem = hasTargetURL(rule) && conversionProblem({ ...rule, pattern: value }, rule.targetURL!);
+    const problem = conversionProblem({ ...rule, pattern: value }, rule);
     if (problem) {
       pattern.value = rule.pattern;
       setError("URL unchanged. " + problem);
@@ -250,7 +259,7 @@ function renderRule(rule: RouteRule, index: number, rules: RouteRule[]): HTMLLIE
       pattern.focus();
       return;
     }
-    const loop = hasTargetURL(rule) && conversionProblem({ ...rule, matchType: mode.value as RouteRule["matchType"] }, rule.targetURL!);
+    const loop = conversionProblem({ ...rule, matchType: mode.value as RouteRule["matchType"] }, rule);
     if (loop) {
       mode.value = rule.matchType;
       setError(loop);
@@ -273,33 +282,58 @@ function renderRule(rule: RouteRule, index: number, rules: RouteRule[]): HTMLLIE
     markDirty();
   });
 
+  // The converted URL sits under the pattern, shown only while the rule converts or one is being added.
+  const convertLine = row.querySelector<HTMLElement>(".convert-line")!;
+  const addConversion = row.querySelector<HTMLButtonElement>(".add-convert")!;
+  const urlError = row.querySelector<HTMLElement>(".url-error")!;
   const convertedURL = row.querySelector<HTMLInputElement>(".rule-url")!;
   convertedURL.id = `url-${rule.id}`;
   convertedURL.setAttribute("aria-label", `Convert ${rule.pattern} to URL`);
+  convertedURL.setAttribute("aria-describedby", urlError.id = `url-error-${rule.id}`);
   convertedURL.value = rule.targetURL ?? "";
+  const showConversion = (shown: boolean) => {
+    convertLine.hidden = !shown;
+    addConversion.hidden = shown;
+    if (!shown) urlError.hidden = true;
+  };
+  const showURLProblem = (problem: string) => {
+    urlError.textContent = problem;
+    urlError.hidden = !problem;
+    convertedURL.setAttribute("aria-invalid", String(!!problem));
+  };
+  showConversion(hasTargetURL(rule));
+  addConversion.setAttribute("aria-label", `Convert ${rule.pattern} to another URL`);
+  addConversion.addEventListener("click", () => {
+    if (isLocked()) return;
+    showConversion(true);
+    convertedURL.focus();
+  });
   const commitURL = () => {
     if (isLocked()) return;
     const value = convertedURL.value.trim();
-    const problem = value
-      ? conversionProblem(rule, value)
-      : rule.targetProfileDirectory === CURRENT_PROFILE ? "Choose a profile before removing the URL." : "";
-    if (problem) {
-      convertedURL.value = rule.targetURL ?? "";
-      setError(problem);
-      return;
-    }
-    const href = value ? new URL(value).href : undefined;
+    const href = value && isSupportedWebURL(value) ? new URL(value).href : value || undefined;
+    const problem = href
+      ? conversionProblem({ ...rule, targetURL: href }, rule)
+      : rule.targetProfileDirectory === NO_PROFILE ? "Choose a profile before removing the URL." : "";
+    showURLProblem(problem);
+    if (problem) return;
     convertedURL.value = href ?? "";
+    if (!href) showConversion(false);
     if (href === rule.targetURL) return;
     if (href) rule.targetURL = href;
     else delete rule.targetURL;
     markDirty();
   };
   convertedURL.addEventListener("blur", commitURL);
+  convertedURL.addEventListener("input", () => showURLProblem(""));
   convertedURL.addEventListener("keydown", (event) => {
     if (event.isComposing) return;
-    if (event.key === "Enter") { event.preventDefault(); convertedURL.blur(); }
-    if (event.key === "Escape") { convertedURL.value = rule.targetURL ?? ""; convertedURL.blur(); }
+    if (event.key === "Enter") { event.preventDefault(); commitURL(); if (urlError.hidden) convertedURL.blur(); }
+    if (event.key === "Escape") {
+      convertedURL.value = rule.targetURL ?? "";
+      showURLProblem("");
+      if (!hasTargetURL(rule)) { showConversion(false); addConversion.focus(); } else convertedURL.blur();
+    }
   });
 
   const destination = row.querySelector<HTMLElement>(".destination")!;
@@ -307,8 +341,8 @@ function renderRule(rule: RouteRule, index: number, rules: RouteRule[]): HTMLLIE
   target.id = `target-${rule.id}`;
   target.setAttribute("aria-label", `Open ${rule.pattern} in profile`);
   target.replaceChildren(...profileOptions());
-  if (!available && rule.targetProfileDirectory !== CURRENT_PROFILE) {
-    const missing = option(rule.targetProfileDirectory, "Profile unavailable");
+  if (!profiles.some((profile) => profile.directory === rule.targetProfileDirectory)) {
+    const missing = option(rule.targetProfileDirectory, rule.targetProfileDirectory === NO_PROFILE ? "Choose profile" : "Profile unavailable");
     missing.disabled = true;
     target.prepend(missing);
   }
@@ -316,13 +350,7 @@ function renderRule(rule: RouteRule, index: number, rules: RouteRule[]): HTMLLIE
   paintProfile(destination, rule.targetProfileDirectory);
   target.addEventListener("change", () => {
     if (isLocked()) return;
-    if (target.value === CURRENT_PROFILE && !hasTargetURL(rule)) {
-      target.value = rule.targetProfileDirectory;
-      setError("Enter a URL to convert to before choosing Current profile.");
-      convertedURL.focus();
-      return;
-    }
-    if (target.value !== CURRENT_PROFILE && !profiles.some((item) => item.directory === target.value)) return;
+    if (!profiles.some((item) => item.directory === target.value)) return;
     rule.targetProfileDirectory = target.value;
     row.dataset.missing = "false";
     row.dataset.enabled = String(rule.enabled);
@@ -471,7 +499,8 @@ function openEditor(opener: HTMLElement): void {
     target.replaceChildren(...profileOptions());
     target.value = currentProfile ?? profiles[0].directory;
     target.setCustomValidity("");
-    element<HTMLInputElement>("rule-url").setCustomValidity("");
+    element<HTMLElement>("rule-url-error").hidden = true;
+    element<HTMLInputElement>("rule-url").removeAttribute("aria-invalid");
     paintProfile(element<HTMLElement>("rule-destination"), target.value);
     suggestion = null;
     element<HTMLElement>("rule-suggestions").hidden = true;
@@ -502,10 +531,8 @@ function applyEditor(event: SubmitEvent): void {
   pattern.setCustomValidity(patternProblem(matchType, value));
   const target = element<HTMLSelectElement>("rule-target");
   const convertedURL = element<HTMLInputElement>("rule-url");
-  const converts = convertedURL.value.trim() !== "";
-  convertedURL.setCustomValidity(converts ? conversionProblem({ matchType, pattern: value }, convertedURL.value.trim())
-    : target.value === CURRENT_PROFILE ? "Enter a URL to convert to, or choose a profile." : "");
-  target.setCustomValidity(target.value === CURRENT_PROFILE || profiles.some((profile) => profile.directory === target.value) ? "" : "Choose an available profile.");
+  const converted = convertedURL.value.trim();
+  target.setCustomValidity(profiles.some((profile) => profile.directory === target.value) ? "" : "Choose an available profile.");
   if (!element<HTMLFormElement>("rule-form").reportValidity()) return;
 
   const rule: RouteRule = {
@@ -515,8 +542,14 @@ function applyEditor(event: SubmitEvent): void {
     matchType,
     pattern: value,
     targetProfileDirectory: target.value,
-    ...(converts ? { targetURL: new URL(convertedURL.value.trim()).href } : {}),
+    ...(converted ? { targetURL: isSupportedWebURL(converted) ? new URL(converted).href : converted } : {}),
   };
+  const problem = conversionProblem(rule);
+  const urlError = element<HTMLElement>("rule-url-error");
+  urlError.textContent = problem;
+  urlError.hidden = !problem;
+  convertedURL.setAttribute("aria-invalid", String(!!problem));
+  if (problem) { convertedURL.focus(); return; }
   // New rules go first so they take effect over older, broader ones.
   config.rules.unshift(rule);
   closeEditor();
@@ -786,7 +819,12 @@ async function loadRules(): Promise<void> {
 
 async function saveRules(): Promise<void> {
   if (!config || busy || saveUnverified || !isDirty()) return;
-  const invalid = config.rules.find((rule) => !rule.pattern.trim() || (hasTargetURL(rule) && !!conversionProblem(rule, rule.targetURL!)) || (rule.targetProfileDirectory === CURRENT_PROFILE ? !hasTargetURL(rule) : (
+  const loop = loopProblem(config.rules);
+  if (loop) {
+    setError(`${loop} Change one of them to save.`);
+    return;
+  }
+  const invalid = config.rules.find((rule) => !rule.pattern.trim() || (hasTargetURL(rule) && !isSupportedWebURL(rule.targetURL!)) || (rule.targetProfileDirectory === NO_PROFILE ? !hasTargetURL(rule) : (
     !profiles.some((profile) => profile.directory === rule.targetProfileDirectory) &&
     !savedConfig?.rules.some((saved) => saved.id === rule.id && saved.targetProfileDirectory === rule.targetProfileDirectory)
   )));
@@ -1022,7 +1060,8 @@ document.addEventListener("DOMContentLoaded", () => {
     paintProfile(element<HTMLElement>("rule-destination"), target.value);
   });
   element<HTMLInputElement>("rule-url").addEventListener("input", (event) => {
-    (event.currentTarget as HTMLInputElement).setCustomValidity("");
+    element<HTMLElement>("rule-url-error").hidden = true;
+    (event.currentTarget as HTMLInputElement).removeAttribute("aria-invalid");
   });
   window.addEventListener("beforeunload", (event) => {
     const inlineDraft = config?.rules.some((rule) => (document.getElementById(`pattern-${rule.id}`) as HTMLInputElement | null)?.value !== rule.pattern
