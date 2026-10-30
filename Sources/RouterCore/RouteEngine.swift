@@ -36,8 +36,7 @@ public struct RouteEngine: Sendable {
     /// otherwise normally.
     public func routeExternal(_ url: URL) throws -> RouteOutcome {
         var url = url
-        if var config = try? store.load(), (try? retainAvailableTargets(&config)) != nil {
-            let (resolved, rule) = Self.resolveRedirects(url, in: config)
+        if let (resolved, rule) = try? resolve(url) {
             url = resolved
             if let rule, (try? launcher.launch(url, profileDirectory: rule.targetProfileDirectory)) != nil {
                 return RouteOutcome(opened: true, targetProfileDirectory: rule.targetProfileDirectory, reason: "matched")
@@ -45,6 +44,14 @@ public struct RouteEngine: Sendable {
         }
         try launcher.launchNormally(url)
         return RouteOutcome(opened: true, targetProfileDirectory: nil, reason: "chromeNormal")
+    }
+
+    /// Where a link from another app would open, without opening it: the URL after any
+    /// conversions and the rule whose profile it opens in, if one matches.
+    public func resolve(_ url: URL) throws -> (URL, RouteRule?) {
+        var config = try store.load()
+        try retainAvailableTargets(&config)
+        return Self.resolveRedirects(url, in: config)
     }
 
     /// Follows redirect-only rules, as the browser would, to the URL to open and its profile rule,

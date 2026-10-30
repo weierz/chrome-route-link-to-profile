@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Builds dist/Profile Link Router.app: the menu bar app, its native helper, Sparkle, and
-# the bundled extension, signed inside-out.
+# Builds dist/Profile Link Router.app: the menu bar app, its native helper, MCP server,
+# Sparkle, and the bundled extension, signed inside-out.
 set -euo pipefail
 
 project_root=$(cd "$(dirname "$0")/.." && pwd)
@@ -15,6 +15,7 @@ dist_app="$project_root/dist/Profile Link Router.app"
 bun run "$project_root/scripts/build-extension.ts"
 (cd "$project_root" && swift build -c release --scratch-path "$scratch" --product ProfileLinkRouter)
 (cd "$project_root" && swift build -c release --scratch-path "$scratch" --product ProfileLinkRouterNativeHost)
+(cd "$project_root" && swift build -c release --scratch-path "$scratch" --product ProfileLinkRouterMCP)
 binaries="$scratch/release"
 sparkle=$(find "$scratch/artifacts" -path "*macos*/Sparkle.framework" -maxdepth 6 -type d | head -1)
 [[ -d "$sparkle" ]] || { echo "Sparkle.framework was not found under $scratch/artifacts." >&2; exit 1; }
@@ -24,6 +25,7 @@ mkdir -p "$(dirname "$app_path")"
 mkdir -p "$app_path/Contents/MacOS" "$app_path/Contents/Helpers" "$app_path/Contents/Resources" "$app_path/Contents/Frameworks"
 install -m 755 "$binaries/ProfileLinkRouter" "$app_path/Contents/MacOS/ProfileLinkRouter"
 install -m 755 "$binaries/ProfileLinkRouterNativeHost" "$app_path/Contents/Helpers/ProfileLinkRouterNativeHost"
+install -m 755 "$binaries/ProfileLinkRouterMCP" "$app_path/Contents/Helpers/ProfileLinkRouterMCP"
 ditto "$sparkle" "$app_path/Contents/Frameworks/Sparkle.framework"
 # The downloader service is only for sandboxed apps.
 rm -rf "$app_path/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices/Downloader.xpc"
@@ -76,6 +78,7 @@ sign "$framework/Versions/B/Autoupdate"
 sign "$framework/Versions/B/Updater.app"
 sign "$framework"
 sign --identifier com.weierz.ProfileLinkRouter.NativeHost "$app_path/Contents/Helpers/ProfileLinkRouterNativeHost"
+sign --identifier com.weierz.ProfileLinkRouter.MCP "$app_path/Contents/Helpers/ProfileLinkRouterMCP"
 sign "$app_path"
 codesign --verify --deep --strict "$app_path"
 if [[ "$signing_identity" != "-" ]]; then

@@ -10,6 +10,7 @@ let package = Package(
     targets: [
         .target(name: "RouterCore"),
         .executableTarget(name: "ProfileLinkRouterNativeHost", dependencies: ["RouterCore"]),
+        .executableTarget(name: "ProfileLinkRouterMCP", dependencies: ["RouterCore"]),
         .executableTarget(
             name: "ProfileLinkRouter",
             dependencies: ["RouterCore", .product(name: "Sparkle", package: "Sparkle")],

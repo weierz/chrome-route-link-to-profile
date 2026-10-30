@@ -30,22 +30,31 @@ public final class ConfigStore: @unchecked Sendable {
         }
     }
 
-    /// Saves rule edits. With `knownProfiles`, a rule may only keep a missing destination it
-    /// already had; new destinations must exist.
+    /// Saves rule edits. With `knownProfiles`, new destinations must exist.
     public func save(_ proposed: RouterConfig, knownProfiles: Set<String>? = nil) throws -> RouterConfig {
         try withLock {
             let current = try readOrDefault()
-            if let knownProfiles {
-                for rule in proposed.rules where !rule.targetProfileDirectory.isEmpty && !knownProfiles.contains(rule.targetProfileDirectory) {
-                    let retained = current.rules.contains {
-                        $0.id == rule.id && $0.targetProfileDirectory == rule.targetProfileDirectory
-                    }
-                    if !retained { throw RouterError("New destinations must be existing Chrome profiles.") }
-                }
-            }
+            try checkDestinations(proposed, current: current, knownProfiles: knownProfiles)
             var proposed = proposed
             // Profile preferences change only through their dedicated operation.
             proposed.profileRouting = current.profileRouting
+            return try saveRevision(proposed, after: current.revision)
+        }
+    }
+
+    /// Applies one edit to the latest configuration under the lock, so it never overwrites
+    /// a change saved elsewhere in the meantime. With `expectedRevision`, refuses to edit a
+    /// configuration that has changed since the caller read it.
+    public func update(expectedRevision: Int64? = nil, knownProfiles: Set<String>? = nil,
+                       _ edit: (inout RouterConfig) throws -> Void) throws -> RouterConfig {
+        try withLock {
+            let current = try readOrDefault()
+            if let expectedRevision, expectedRevision != current.revision {
+                throw RouterError("The rules changed since revision \(expectedRevision); the current revision is \(current.revision). Read them again before editing.")
+            }
+            var proposed = current
+            try edit(&proposed)
+            try checkDestinations(proposed, current: current, knownProfiles: knownProfiles)
             return try saveRevision(proposed, after: current.revision)
         }
     }
@@ -59,6 +68,17 @@ public final class ConfigStore: @unchecked Sendable {
             if onlyIfUnset && current.profileRouting[directory] != nil { return current }
             current.profileRouting[directory] = enabled
             return try saveRevision(current, after: current.revision)
+        }
+    }
+
+    /// A rule may only keep a missing destination it already had; new destinations must exist.
+    private func checkDestinations(_ proposed: RouterConfig, current: RouterConfig, knownProfiles: Set<String>?) throws {
+        guard let knownProfiles else { return }
+        for rule in proposed.rules where !rule.targetProfileDirectory.isEmpty && !knownProfiles.contains(rule.targetProfileDirectory) {
+            let retained = current.rules.contains {
+                $0.id == rule.id && $0.targetProfileDirectory == rule.targetProfileDirectory
+            }
+            if !retained { throw RouterError("New destinations must be existing Chrome profiles.") }
         }
     }
 

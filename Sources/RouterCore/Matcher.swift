@@ -53,6 +53,41 @@ public enum Matcher {
         return config.rules.first { matches($0, normalizedURL: normalized) }
     }
 
+    /// The rules that would keep converting each other's URLs, starting from `start`'s
+    /// conversion and matching as navigation does, or nil when the conversions settle.
+    /// Mirrors the extension's `conversionLoop`. With `profiles`, rules whose destination is
+    /// missing are skipped.
+    public static func conversionLoop(_ rules: [RouteRule], from start: RouteRule, profiles: Set<String>? = nil) -> [RouteRule]? {
+        var enabledStart = start
+        enabledStart.enabled = true
+        if let target = start.targetURL.flatMap(normalizedWebURL), matches(enabledStart, normalizedURL: target) {
+            return [start, start]
+        }
+        var chain = [start]
+        var href = start.targetURL ?? ""
+        while let url = normalizedWebURL(href) {
+            guard let next = rules.first(where: { hasAvailableTarget($0, profiles) && matches($0, normalizedURL: url) }),
+                  let target = next.targetURL, !target.isEmpty
+            else { return nil }
+            if let seen = chain.firstIndex(where: { $0.id == next.id }) { return Array(chain[seen...]) + [next] }
+            chain.append(next)
+            href = target
+        }
+        return nil
+    }
+
+    /// The first conversion loop among the enabled converting rules, if any.
+    public static func firstConversionLoop(_ rules: [RouteRule], profiles: Set<String>? = nil) -> [RouteRule]? {
+        for rule in rules where rule.enabled && !(rule.targetURL ?? "").isEmpty && hasAvailableTarget(rule, profiles) {
+            if let loop = conversionLoop(rules, from: rule, profiles: profiles) { return loop }
+        }
+        return nil
+    }
+
+    static func hasAvailableTarget(_ rule: RouteRule, _ profiles: Set<String>?) -> Bool {
+        rule.isRedirect || profiles?.contains(rule.targetProfileDirectory) ?? true
+    }
+
     /// Two rules with the same key match exactly the same URLs, whatever their destination.
     static func conditionKey(_ rule: RouteRule) -> String {
         let pattern = rule.pattern.trimmingCharacters(in: .whitespacesAndNewlines)

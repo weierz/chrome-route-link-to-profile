@@ -25,7 +25,7 @@ Swift's build cache lives in `~/Library/Caches/ProfileLinkRouter`, outside the r
 
 This creates:
 
-- `dist/Profile Link Router.app` — the menu bar app, with the native host and Sparkle inside
+- `dist/Profile Link Router.app` — the menu bar app, with the native host, the MCP server, and Sparkle inside
 - `dist/extension` — unpacked Manifest V3 extension
 
 Run all tests with:
@@ -106,6 +106,41 @@ Profile switches control routing **from** that profile, not whether it can recei
 
 The master switch takes precedence: when it is off, all profile switches show off and are disabled; turning it back on restores their saved preferences. Changes save automatically. Other profiles refresh within one minute; opening the options page syncs immediately. Native routing also checks the latest source-profile preference before launching a link.
 
+## Use with AI agents (MCP)
+
+The app includes a [Model Context Protocol](https://modelcontextprotocol.io) server, so an agent such as Claude can read and edit your rules and open links in a profile. It runs over stdio and only touches the same local files as the app.
+
+| Tool | Does |
+|---|---|
+| `list_profiles` | Lists Chrome profiles |
+| `get_rules` | Returns the rules in matching order, the master switch, profile switches, and the revision |
+| `test_url` | Shows which rule a URL matches and where it would open, without opening it |
+| `open_url` | Opens a URL in a given profile, or routes it like a link from another app |
+| `add_rule`, `update_rule`, `delete_rule`, `move_rule` | Edit rules; new rules go first |
+| `set_routing`, `set_profile_routing` | Turn routing on or off, globally or from one profile |
+
+Each edit applies to the latest saved rules, so it never overwrites a change made on the Rules page. Pass the `revision` from `get_rules` as `expectedRevision` to have an edit refused if the rules changed after the agent read them. Edits are checked like the Rules page: profiles must exist, conditions can't repeat, and conversions can't loop. Open Rules pages pick up the changes within a minute.
+
+Register it with Claude Code:
+
+```bash
+claude mcp add --scope user profile-link-router -- "/Applications/Profile Link Router.app/Contents/Helpers/ProfileLinkRouterMCP"
+```
+
+For Claude Desktop, open Settings → Developer → Edit Config and add it to `claude_desktop_config.json`, then restart Claude:
+
+```json
+{
+  "mcpServers": {
+    "profile-link-router": {
+      "command": "/Applications/Profile Link Router.app/Contents/Helpers/ProfileLinkRouterMCP"
+    }
+  }
+}
+```
+
+macOS checks Chrome data access for the app that starts the server, not for Profile Link Router. If a tool reports that macOS is blocking access, go to  → System Settings → Privacy & Security → Files & Folders, expand that app (for example Claude, or the terminal that runs Claude Code), turn on Google Chrome, and restart it. `get_rules` and `set_routing` work without it; the other tools need it.
+
 ## Behavior
 
 - Rules are evaluated top to bottom; the first enabled match wins.
@@ -123,10 +158,11 @@ The master switch takes precedence: when it is off, all profile switches show of
 
 ## Architecture
 
-The Swift package (`Package.swift`) has three targets:
+The Swift package (`Package.swift`) has four targets:
 
-- `Sources/RouterCore` — config storage, matching, Chrome profile discovery, safe process launching, host registration, extension deployment, and native-message framing
+- `Sources/RouterCore` — config storage, matching, Chrome profile discovery, safe process launching, host registration, extension deployment, native-message framing, and the MCP server
 - `Sources/ProfileLinkRouterNativeHost` — one-shot Chrome native-messaging process
+- `Sources/ProfileLinkRouterMCP` — the stdio MCP server for AI agents
 - `Sources/ProfileLinkRouter` — the AppKit menu bar app, with Sparkle for updates
 
 The extension caches the shared rule snapshot in `chrome.storage.local` for synchronous matching and installs dynamic main-frame routing rules. The native host reloads the shared configuration before every launch and validates the requested destination against discovered Chrome profiles.
