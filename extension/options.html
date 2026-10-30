@@ -13,6 +13,7 @@
       <symbol id="i-grip" viewBox="0 0 16 16"><circle cx="6" cy="4" r="1.1"/><circle cx="10" cy="4" r="1.1"/><circle cx="6" cy="8" r="1.1"/><circle cx="10" cy="8" r="1.1"/><circle cx="6" cy="12" r="1.1"/><circle cx="10" cy="12" r="1.1"/></symbol>
       <symbol id="i-check" viewBox="0 0 16 16"><path d="m3.5 8.5 3 3 6-7"/></symbol>
       <symbol id="i-convert" viewBox="0 0 16 16"><path d="M4 3v5.5a1.5 1.5 0 0 0 1.5 1.5h7M10 7l2.5 3-2.5 3"/></symbol>
+      <symbol id="i-x" viewBox="0 0 16 16"><path d="m4.5 4.5 7 7m0-7-7 7"/></symbol>
       <symbol id="i-warn" viewBox="0 0 16 16"><path d="M8 2.5 14 13H2z"/><path d="M8 6.5v3m0 1.8v.01"/></symbol>
     </svg>
 
@@ -71,10 +72,8 @@
             </span>
             <span id="rule-destination" class="destination"><span class="dot" aria-hidden="true"></span><select id="rule-target" class="select" name="target" aria-label="Opens in"></select></span>
             <div id="rule-suggestions" class="suggestions" role="radiogroup" aria-label="Suggested patterns" hidden></div>
-            <span class="composer-actions">
-              <button id="cancel-rule-button" class="button" type="button">Cancel</button>
-              <button id="apply-rule-button" class="button primary" type="submit">Add rule</button>
-            </span>
+            <button id="apply-rule-button" class="button primary composer-add" type="submit">Add</button>
+            <button id="cancel-rule-button" class="icon-button composer-cancel" type="button" title="Cancel" aria-label="Cancel"><svg aria-hidden="true"><use href="#i-x"/></svg></button>
           </form>
           <button id="add-row-button" class="add-row" type="button" aria-controls="rule-form" disabled><svg aria-hidden="true"><use href="#i-plus"/></svg>Add rule</button>
           <ol id="rules-list" class="rules-list" aria-label="Rules in matching order"></ol>

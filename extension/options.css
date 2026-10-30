@@ -202,14 +202,20 @@ main.wrap { padding-block: 28px 96px; }
 .table-message { padding: 18px 16px; border-bottom: 1px solid var(--line); color: var(--secondary); text-align: center; }
 .table-message strong { color: var(--text); font-weight: 600; }
 
-.composer { grid-template-areas: "number mode pattern destination . ." ". . suggestions actions actions actions"; align-items: start; row-gap: 8px; padding-block: 10px; border-bottom: 1px solid var(--line); background: var(--subtle); }
+.composer { grid-template-areas: "number mode pattern destination add cancel" ". . suggestions . . ."; align-items: start; row-gap: 8px; padding-block: 10px; border-bottom: 1px solid var(--line); background: var(--subtle); }
 .composer .rule-number { grid-area: number; line-height: 28px; color: var(--accent-text); font-weight: 600; text-align: center; }
-.composer .tag-select { grid-area: mode; }
+.composer .tag-select { grid-area: mode; justify-self: stretch; margin-inline-start: 0; }
 .composer .field { border-color: var(--line-strong); background: var(--bg); }
 .composer .pattern-stack { grid-area: pattern; }
 .composer .convert-line .field:placeholder-shown { border-style: dashed; }
 .composer .destination { grid-area: destination; }
-.composer .destination .select { border-color: var(--line-strong); background-color: var(--bg); }
+/* Both dropdowns read as the same bordered box as the pattern field; the dot sits inside. */
+.composer :is(.tag-select, .destination) { height: 28px; border: 1px solid var(--line-strong); border-radius: 6px; background-color: var(--bg); }
+.composer .tag-select:hover:not(:disabled), .composer .destination:hover { border-color: var(--line-strong); background-color: var(--hover); }
+.composer .destination:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.composer .destination .dot { margin-inline-start: 8px; }
+.composer .destination .select { flex: 1 1 auto; height: 26px; border: 0; background-color: transparent; }
+.composer .destination .select:focus-visible { outline: none; }
 .suggestions { grid-area: suggestions; display: flex; gap: 6px; min-width: 0; }
 .suggestion { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; height: 24px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--bg); color: var(--secondary); }
 .suggestion span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; }
@@ -219,7 +225,9 @@ main.wrap { padding-block: 28px 96px; }
 .suggestion[aria-checked="true"] svg { display: block; }
 .rule-row.suggested { animation: suggested 2.4s ease-out; }
 @keyframes suggested { 0%, 40% { background: var(--accent-soft); box-shadow: inset 2px 0 var(--accent); } }
-.composer-actions { grid-area: actions; display: flex; justify-content: flex-end; gap: 6px; }
+.composer-add { grid-area: add; justify-self: center; height: 28px; padding-inline: 10px; }
+.composer-cancel { grid-area: cancel; justify-self: center; }
+.composer-cancel:hover:not(:disabled) { color: var(--text); }
 
 .add-row { display: flex; align-items: center; gap: 10px; width: 100%; height: 40px; padding: 0 16px 0 24px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--secondary); text-align: start; }
 .add-row:hover:not(:disabled) { background: var(--subtle); color: var(--accent-text); }
@@ -273,7 +281,7 @@ body[aria-busy="true"] select:disabled { opacity: 1; }
   .rule-row .destination { grid-area: destination; }
   .rule-toggle { grid-area: toggle; }
   .rule-delete { grid-area: delete; opacity: 1; }
-  .composer { grid-template-columns: 32px auto minmax(0, 1fr); grid-template-areas: "number pattern pattern" ". mode destination" ". suggestions suggestions" ". actions actions"; }
+  .composer { grid-template-columns: 32px 96px minmax(0, 1fr) auto auto; grid-template-areas: "number pattern pattern pattern pattern" ". mode destination add cancel" ". suggestions suggestions suggestions suggestions"; }
   .notice { flex-wrap: wrap; }
   .notice-actions { width: 100%; padding-inline-start: 26px; }
 }
