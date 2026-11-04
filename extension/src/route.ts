@@ -20,6 +20,8 @@ async function routeNavigation(): Promise<void> {
     const response: RouteResponse = await chrome.runtime.sendMessage({
       type: "ROUTE_NAVIGATION",
       url: originalURL,
+      // The address-bar navigation was redirected here as this page began loading.
+      clickedAt: Math.round(performance.timeOrigin),
     });
     if (response?.routed) {
       setStatus("Opened in the matching Chrome profile.");

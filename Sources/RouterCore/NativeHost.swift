@@ -38,9 +38,9 @@ public struct NativeHost: Sendable {
         self.paths = paths
     }
 
-    public func respond(to request: NativeRequest) -> NativeResponse {
+    public func respond(to request: NativeRequest, probe: RouteProbe? = nil) -> NativeResponse {
         do {
-            return try handle(request)
+            return try handle(request, probe: probe)
         } catch let error as RouterError {
             return .failure(error.message, code: error.code)
         } catch {
@@ -48,7 +48,7 @@ public struct NativeHost: Sendable {
         }
     }
 
-    func handle(_ request: NativeRequest) throws -> NativeResponse {
+    func handle(_ request: NativeRequest, probe: RouteProbe? = nil) throws -> NativeResponse {
         let store = ConfigStore(paths: paths)
         let discovery = ProfileDiscovery(paths: paths)
         var response = NativeResponse.success
@@ -78,7 +78,7 @@ public struct NativeHost: Sendable {
             guard Matcher.isSupportedWebURL(url) else { throw RouterError("Only HTTP and HTTPS links can be routed.") }
             guard let source = request.sourceProfileDirectory else { throw RouterError("routeUrl requires a source profile.") }
             guard let target = request.targetProfileDirectory else { throw RouterError("routeUrl requires a destination profile.") }
-            let outcome = try RouteEngine(paths: paths).routeFromExtension(url, source: source, expectedTarget: target)
+            let outcome = try RouteEngine(paths: paths).routeFromExtension(url, source: source, expectedTarget: target, probe: probe)
             response.routed = outcome.opened
             response.reason = outcome.reason
             response.targetProfileDirectory = outcome.targetProfileDirectory

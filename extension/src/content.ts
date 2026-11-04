@@ -45,6 +45,7 @@ async function requestRoute(
   url: string,
   targetProfileDirectory: string,
   disposition: "current-tab" | "new-background-tab" | "new-foreground-tab",
+  clickedAt: number,
 ): Promise<void> {
   try {
     const response: RouteResponse = await chrome.runtime.sendMessage({
@@ -52,6 +53,7 @@ async function requestRoute(
       url,
       targetProfileDirectory,
       disposition,
+      clickedAt,
     });
     if (!response?.routed && !response?.fallbackOpened) localFallback(url, disposition);
   } catch {
@@ -88,7 +90,9 @@ function handleMouseEvent(event: MouseEvent): void {
 
   event.preventDefault();
   event.stopImmediatePropagation();
-  void requestRoute(targetURL.href, rule.targetProfileDirectory, dispositionForClick(click));
+  // Event timestamps count from the page's time origin, so this is when the click happened.
+  const clickedAt = Math.round(performance.timeOrigin + event.timeStamp);
+  void requestRoute(targetURL.href, rule.targetProfileDirectory, dispositionForClick(click), clickedAt);
 }
 
 chrome.storage.onChanged.addListener((changes, areaName) => {

@@ -33,6 +33,32 @@ The reported intermittent long delay did not occur in these runs. A three-second
 
 The running extension was loaded from `dist/extension`, whose routing code predates the current source changes. Keep source tests, rebuilt artifacts, and live-extension observations distinct.
 
+## Route log
+
+The native helper appends one JSON line per routed link to `~/Library/Logs/Profile Link Router/routes.log` (rotated to `routes.1.log` at 1 MB). Other helper requests, such as the per-minute refresh, are logged only when they take 500 ms or more. Lines contain the destination host, profile directories, outcome, and timestamps; never the full URL.
+
+`ms` gives each stage's offset from the click, in milliseconds:
+
+| Stage | Meaning |
+| --- | --- |
+| `click` | The page received the click (or the route page began loading for an address-bar route). |
+| `workerStarted` | The source extension's service worker started. Close to `workerReceived` (see `workerAgeMs`) means the click woke a stopped worker. |
+| `workerReceived` | The worker received the routing request. |
+| `sourceClosed` | The worker saw the source tab close (current-tab routes only). |
+| `nativeSent` | The worker called `sendNativeMessage`. |
+| `helperStarted` | The kernel started the helper process. A gap after `nativeSent` is Chrome spawning the helper. |
+| `helperMain` | The helper's code began running. A gap after `helperStarted` is process loading. |
+| `requestRead` / `configLoaded` / `profilesRead` | The helper read the request, the rules, and Chrome's profile list. |
+| `chromeStarted` | The helper started a Chrome process for the destination profile. |
+| `chromeExited` | That process handed the link to the running browser and exited (`chromeStillRunning` after 8 s). |
+| `replied` | The helper replied to the extension. |
+
+`slowest` names the largest gap between consecutive stages. The destination tab appears shortly after `chromeExited`; a fast `chromeExited` with a late window points at the browser itself. Show the latest routes with:
+
+```sh
+tail -n 20 ~/Library/Logs/"Profile Link Router"/routes.log
+```
+
 ## Session timing records
 
 The source extension records up to 20 recent routes in `chrome.storage.session`, under keys beginning with `routeTiming:`. Each stage has a separate key so a delayed diagnostic write cannot overwrite a later stage. Writes are best-effort and are not awaited by the routing path. These records stay local and disappear when the extension session ends.

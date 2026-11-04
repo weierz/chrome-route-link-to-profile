@@ -48,6 +48,19 @@ export interface NativeRequest {
   profileAccountId?: string;
   profileAccountEmail?: string;
   config?: RouterConfig;
+  trace?: RouteTrace;
+}
+
+// Epoch-millisecond timestamps the native helper logs with each route.
+export interface RouteTrace {
+  routeId?: string;
+  kind?: "link" | "navigation";
+  disposition?: LinkDisposition;
+  clickedAt?: number;
+  workerStartedAt?: number;
+  workerReceivedAt?: number;
+  sourceClosedAt?: number;
+  sentAt?: number;
 }
 
 export interface NativeResponse {
@@ -84,12 +97,13 @@ export type RuntimeMessage =
   | { type: "OPEN_PRIVACY_SETTINGS" }
   | { type: "SET_PROFILE_ROUTING"; enabled: boolean; profileDirectory?: string }
   | { type: "SAVE_CONFIG"; config: RouterConfig }
-  | { type: "ROUTE_NAVIGATION"; url: string }
+  | { type: "ROUTE_NAVIGATION"; url: string; clickedAt?: number }
   | {
       type: "ROUTE_URL";
       url: string;
       targetProfileDirectory: string;
       disposition: LinkDisposition;
+      clickedAt?: number;
     };
 
 export interface RouteResponse {

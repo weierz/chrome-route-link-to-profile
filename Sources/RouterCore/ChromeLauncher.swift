@@ -7,10 +7,11 @@ public struct ChromeLauncher: Sendable {
         self.paths = paths
     }
 
-    public func launch(_ url: URL, profileDirectory: String) throws {
+    @discardableResult
+    public func launch(_ url: URL, profileDirectory: String) throws -> Process {
         guard Matcher.isSupportedWebURL(url) else { throw RouterError("Only HTTP and HTTPS links can be routed.") }
         guard isSafeDirectoryName(profileDirectory) else { throw RouterError("The destination Chrome profile is invalid.") }
-        try spawnChrome(["--profile-directory=\(profileDirectory)", url.absoluteString], failure: "Chrome could not open the routed link.")
+        return try spawnChrome(["--profile-directory=\(profileDirectory)", url.absoluteString], failure: "Chrome could not open the routed link.")
     }
 
     /// Opens a link Chrome's usual way, for links no rule claims.
@@ -29,7 +30,8 @@ public struct ChromeLauncher: Sendable {
         try spawnChrome(["chrome://extensions/"], failure: "Could not open Chrome’s extension settings.")
     }
 
-    private func spawnChrome(_ arguments: [String], failure: String) throws {
+    @discardableResult
+    private func spawnChrome(_ arguments: [String], failure: String) throws -> Process {
         guard FileManager.default.isExecutableFile(atPath: paths.chromeExecutable.path) else {
             throw RouterError("Google Chrome was not found.")
         }
@@ -40,5 +42,6 @@ public struct ChromeLauncher: Sendable {
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         do { try process.run() } catch { throw RouterError(failure) }
+        return process
     }
 }

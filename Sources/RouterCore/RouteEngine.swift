@@ -13,12 +13,14 @@ public struct RouteEngine: Sendable {
 
     /// Routes a link the extension intercepted, after confirming the extension's cached
     /// rules still agree with the current configuration.
-    public func routeFromExtension(_ url: URL, source: String, expectedTarget: String) throws -> RouteOutcome {
+    public func routeFromExtension(_ url: URL, source: String, expectedTarget: String, probe: RouteProbe? = nil) throws -> RouteOutcome {
         var config = try store.load()
+        probe?.mark("configLoaded")
         if config.profileRouting[source] == false {
             return RouteOutcome(opened: false, targetProfileDirectory: nil, reason: "profilePaused")
         }
         try retainAvailableTargets(&config)
+        probe?.mark("profilesRead")
         guard let rule = Matcher.findMatchingRule(url.absoluteString, in: config) else {
             return RouteOutcome(opened: false, targetProfileDirectory: nil, reason: "noMatch")
         }
@@ -28,7 +30,9 @@ public struct RouteEngine: Sendable {
         if source == rule.targetProfileDirectory {
             return RouteOutcome(opened: false, targetProfileDirectory: rule.targetProfileDirectory, reason: "sameProfile")
         }
-        try launcher.launch(rule.converted(url), profileDirectory: rule.targetProfileDirectory)
+        let chrome = try launcher.launch(rule.converted(url), profileDirectory: rule.targetProfileDirectory)
+        probe?.mark("chromeStarted")
+        probe?.chrome = chrome
         return RouteOutcome(opened: true, targetProfileDirectory: rule.targetProfileDirectory, reason: "matched")
     }
 

@@ -121,6 +121,7 @@ public struct NativeRequest: Codable, Sendable {
     public var profileAccountId: String?
     public var profileAccountEmail: String?
     public var config: RouterConfig?
+    public var trace: RouteTrace?
 
     public init(operation: String) {
         self.operation = operation

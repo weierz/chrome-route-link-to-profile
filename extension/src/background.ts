@@ -18,6 +18,7 @@ import type {
   RouterConfig,
   RouteResponse,
   RouteRule,
+  RouteTrace,
   RuleSnapshot,
   RuntimeMessage,
 } from "./shared/types";
@@ -33,6 +34,8 @@ const MAX_ROUTE_TIMINGS = 20;
 const NAVIGATION_BYPASS_RULE_BASE = 1_000_000;
 const NAVIGATION_BYPASS_PRIORITY = 1_000_000;
 const SESSION_ROUTE_TTL_MS = 60_000;
+// A route that arrives just after this shows the click woke a stopped service worker.
+const WORKER_STARTED_AT = Date.now();
 const STORAGE_KEYS = {
   profileRoutingEnabled: "profileRoutingEnabled",
   profileBinding: "profileBinding",
@@ -67,6 +70,9 @@ interface RouteTimingRecord {
   routeId: string;
   sourceTabId: number;
   disposition: LinkDisposition;
+  kind: "link" | "navigation";
+  clickedAt?: number;
+  workerStartedAt: number;
   startedAt: number;
   stage: RouteTimingStage;
   elapsedMs: Partial<Record<RouteTimingStage, number>>;
@@ -108,11 +114,20 @@ async function persistRouteTiming(record: RouteTimingRecord): Promise<void> {
   }
 }
 
-function startRouteTiming(sourceTabId: number, disposition: LinkDisposition, startedAt: number): RouteTimingRecord {
+function startRouteTiming(
+  sourceTabId: number,
+  disposition: LinkDisposition,
+  startedAt: number,
+  kind: RouteTimingRecord["kind"],
+  clickedAt: unknown,
+): RouteTimingRecord {
   const record: RouteTimingRecord = {
     routeId: crypto.randomUUID(),
     sourceTabId,
     disposition,
+    kind,
+    ...(typeof clickedAt === "number" && Number.isFinite(clickedAt) ? { clickedAt } : {}),
+    workerStartedAt: WORKER_STARTED_AT,
     startedAt,
     stage: "request",
     elapsedMs: { request: 0 },
@@ -135,7 +150,33 @@ function advanceRouteTiming(
     ...(outcome ? { outcome } : {}),
   };
   void persistRouteTiming(updated);
+  if (stage === "nativeAck" || stage === "failed") logRouteTiming(updated);
   return updated;
+}
+
+function logRouteTiming(record: RouteTimingRecord): void {
+  const clickToWorkerMs = record.clickedAt === undefined ? undefined : record.startedAt - record.clickedAt;
+  console.info("[Profile Link Router] route", {
+    routeId: record.routeId,
+    kind: record.kind,
+    disposition: record.disposition,
+    outcome: record.outcome,
+    clickToWorkerMs,
+    workerAgeMs: record.startedAt - record.workerStartedAt,
+    ...record.elapsedMs,
+  });
+}
+
+function routeTrace(record: RouteTimingRecord, sourceClosedAt?: number): RouteTrace {
+  return {
+    routeId: record.routeId,
+    kind: record.kind,
+    disposition: record.disposition,
+    ...(record.clickedAt === undefined ? {} : { clickedAt: record.clickedAt }),
+    workerStartedAt: record.workerStartedAt,
+    workerReceivedAt: record.startedAt,
+    ...(sourceClosedAt === undefined ? {} : { sourceClosedAt }),
+  };
 }
 
 class NativeError extends Error {
@@ -149,7 +190,9 @@ function errorCode(error: unknown): string | null {
 }
 
 async function sendNative(request: NativeRequest): Promise<NativeResponse> {
-  const value: unknown = await chrome.runtime.sendNativeMessage(NATIVE_HOST, request);
+  // The helper logs routes and slow requests against these timestamps.
+  const trace: RouteTrace = { ...request.trace, sentAt: Date.now() };
+  const value: unknown = await chrome.runtime.sendNativeMessage(NATIVE_HOST, { ...request, trace });
   if (!isNativeResponse(value)) throw new Error("The native helper returned an invalid response.");
   if (!value.ok) {
     throw new NativeError(value.error || "The native helper rejected the request.", value.errorCode ?? null);
@@ -449,6 +492,7 @@ async function handleClosedSourceRoute(tabId: number): Promise<void> {
       url: record.url,
       sourceProfileDirectory: record.sourceProfileDirectory,
       targetProfileDirectory: record.targetProfileDirectory,
+      ...(timing ? { trace: routeTrace(timing, sourceClosedAt) } : {}),
     });
     if (timing) timing = advanceRouteTiming(timing, "nativeAck", response.routed === true ? "routed" : "notRouted");
     if (response.routed === true) return;
@@ -686,7 +730,7 @@ async function routeURL(
     return { routed: false, fallbackOpened: true, reason: "sameProfile" };
   }
 
-  let timing = startRouteTiming(sender.tab.id, message.disposition, requestedAt);
+  let timing = startRouteTiming(sender.tab.id, message.disposition, requestedAt, "link", message.clickedAt);
   try {
     if (shouldCloseSourceAfterRoute(message.disposition)) {
       await queueRouteAfterSourceClose(
@@ -705,6 +749,7 @@ async function routeURL(
       url: message.url,
       sourceProfileDirectory: binding,
       targetProfileDirectory: rule.targetProfileDirectory,
+      trace: routeTrace(timing),
     });
     timing = advanceRouteTiming(timing, "nativeAck", response.routed === true ? "routed" : "notRouted");
     if (response.routed === true) return { routed: true, reason: response.reason };
@@ -750,7 +795,7 @@ async function routeNavigation(
     return { routed: false, fallbackOpened: true, reason: "staleOrSameProfile" };
   }
 
-  const timing = startRouteTiming(tabId, "current-tab", requestedAt);
+  const timing = startRouteTiming(tabId, "current-tab", requestedAt, "navigation", message.clickedAt);
   try {
     await queueRouteAfterSourceClose(
       tabId,
