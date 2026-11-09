@@ -30,7 +30,8 @@ public struct RouteEngine: Sendable {
         if source == rule.targetProfileDirectory {
             return RouteOutcome(opened: false, targetProfileDirectory: rule.targetProfileDirectory, reason: "sameProfile")
         }
-        let chrome = try launcher.launch(rule.converted(url), profileDirectory: rule.targetProfileDirectory)
+        let chrome = try launcher.launch(rule.converted(url), profileDirectory: rule.targetProfileDirectory,
+                                         placeOnDisplay: config.profileDisplays[rule.targetProfileDirectory] != nil)
         probe?.mark("chromeStarted")
         probe?.chrome = chrome
         return RouteOutcome(opened: true, targetProfileDirectory: rule.targetProfileDirectory, reason: "matched")
@@ -40,9 +41,10 @@ public struct RouteEngine: Sendable {
     /// otherwise normally.
     public func routeExternal(_ url: URL) throws -> RouteOutcome {
         var url = url
-        if let (resolved, rule) = try? resolve(url) {
+        if let (resolved, rule, config) = try? resolveWithConfig(url) {
             url = resolved
-            if let rule, (try? launcher.launch(url, profileDirectory: rule.targetProfileDirectory)) != nil {
+            if let rule, (try? launcher.launch(url, profileDirectory: rule.targetProfileDirectory,
+                                              placeOnDisplay: config.profileDisplays[rule.targetProfileDirectory] != nil)) != nil {
                 return RouteOutcome(opened: true, targetProfileDirectory: rule.targetProfileDirectory, reason: "matched")
             }
         }
@@ -53,9 +55,15 @@ public struct RouteEngine: Sendable {
     /// Where a link from another app would open, without opening it: the URL after any
     /// conversions and the rule whose profile it opens in, if one matches.
     public func resolve(_ url: URL) throws -> (URL, RouteRule?) {
+        let (resolved, rule, _) = try resolveWithConfig(url)
+        return (resolved, rule)
+    }
+
+    private func resolveWithConfig(_ url: URL) throws -> (URL, RouteRule?, RouterConfig) {
         var config = try store.load()
         try retainAvailableTargets(&config)
-        return Self.resolveRedirects(url, in: config)
+        let (resolved, rule) = Self.resolveRedirects(url, in: config)
+        return (resolved, rule, config)
     }
 
     /// Follows redirect-only rules, as the browser would, to the URL to open and its profile rule,

@@ -67,6 +67,16 @@ public struct NativeHost: Sendable {
             guard let enabled = request.enabled else { throw RouterError("A routing preference is required.") }
             guard discovery.contains(directory) else { throw RouterError("The Chrome profile is unavailable.") }
             response.snapshot = RuleSnapshot(try store.setProfileRouting(directory, enabled: enabled, onlyIfUnset: request.onlyIfUnset ?? false))
+        case "setProfileDisplay":
+            guard let directory = request.profileDirectory else { throw RouterError("A profile is required.") }
+            guard discovery.contains(directory) else { throw RouterError("The Chrome profile is unavailable.") }
+            response.snapshot = RuleSnapshot(try store.setProfileDisplay(directory, display: request.display))
+        case "claimPlacements":
+            guard let directory = request.profileDirectory else { throw RouterError("A profile is required.") }
+            let claimed = try PlacementQueue(paths: paths).claim(request.urls ?? [], profileDirectory: directory)
+            response.claimedUrls = claimed
+            // Read fresh, so a display chosen in another profile applies before this one's next sync.
+            if !claimed.isEmpty { response.display = try store.load().profileDisplays[directory] }
         case "saveConfig":
             guard let config = request.config else { throw RouterError("saveConfig requires a configuration.") }
             let known = Set(try discovery.profiles().map(\.directory))

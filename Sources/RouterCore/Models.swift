@@ -63,6 +63,9 @@ public struct RouterConfig: Codable, Equatable, Sendable {
     public var rules: [RouteRule] = []
     /// Per source profile; a missing entry means routing is on.
     public var profileRouting: [String: Bool] = [:]
+    /// Per destination profile: the display its routed links open on, as
+    /// `DisplayPreference.builtIn` or a display's name. A missing entry means wherever Chrome puts them.
+    public var profileDisplays: [String: String] = [:]
     public var defaultAction: DefaultAction = .chromeNormal
 
     public init(revision: Int64 = 0, enabled: Bool = true, rules: [RouteRule] = [], profileRouting: [String: Bool] = [:]) {
@@ -79,6 +82,7 @@ public struct RouterConfig: Codable, Equatable, Sendable {
         enabled = try container.decode(Bool.self, forKey: .enabled)
         rules = try container.decode([RouteRule].self, forKey: .rules)
         profileRouting = try container.decodeIfPresent([String: Bool].self, forKey: .profileRouting) ?? [:]
+        profileDisplays = try container.decodeIfPresent([String: String].self, forKey: .profileDisplays) ?? [:]
         defaultAction = try container.decode(DefaultAction.self, forKey: .defaultAction)
     }
 }
@@ -90,6 +94,7 @@ public struct RuleSnapshot: Codable, Equatable, Sendable {
     public var enabled: Bool
     public var rules: [RouteRule]
     public var profileRouting: [String: Bool]
+    public var profileDisplays: [String: String]
 
     public init(_ config: RouterConfig) {
         schemaVersion = config.schemaVersion
@@ -97,7 +102,13 @@ public struct RuleSnapshot: Codable, Equatable, Sendable {
         enabled = config.enabled
         rules = config.rules
         profileRouting = config.profileRouting
+        profileDisplays = config.profileDisplays
     }
+}
+
+public enum DisplayPreference {
+    /// The Mac's own screen, whatever macOS calls it.
+    public static let builtIn = "builtIn"
 }
 
 public struct ChromeProfile: Codable, Equatable, Sendable {
@@ -122,6 +133,10 @@ public struct NativeRequest: Codable, Sendable {
     public var profileAccountEmail: String?
     public var config: RouterConfig?
     public var trace: RouteTrace?
+    /// For setProfileDisplay: the display, or nil to leave placement to Chrome.
+    public var display: String?
+    /// For claimPlacements: URLs of tabs that just opened in the profile.
+    public var urls: [String]?
 
     public init(operation: String) {
         self.operation = operation
@@ -139,6 +154,10 @@ public struct NativeResponse: Codable, Equatable, Sendable {
     public var targetProfileDirectory: String?
     public var profileDirectory: String?
     public var appVersion: String?
+    /// For claimPlacements: the URLs that were routed links waiting to be placed.
+    public var claimedUrls: [String]?
+    /// For claimPlacements: the display the profile's links open on.
+    public var display: String?
 
     public static var success: NativeResponse { NativeResponse(ok: true) }
 

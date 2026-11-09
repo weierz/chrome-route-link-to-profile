@@ -18,6 +18,8 @@ export interface RuleSnapshot {
   enabled: boolean;
   rules: RouteRule[];
   profileRouting?: Record<string, boolean>;
+  // Per destination profile: "builtIn" or a display's name.
+  profileDisplays?: Record<string, string>;
 }
 
 export interface RouterConfig extends RuleSnapshot {
@@ -38,6 +40,8 @@ export interface NativeRequest {
     | "routeUrl"
     | "saveConfig"
     | "setProfileRouting"
+    | "setProfileDisplay"
+    | "claimPlacements"
     | "openPrivacySettings";
   profileDirectory?: string;
   enabled?: boolean;
@@ -49,6 +53,8 @@ export interface NativeRequest {
   profileAccountEmail?: string;
   config?: RouterConfig;
   trace?: RouteTrace;
+  display?: string | null;
+  urls?: string[];
 }
 
 // Epoch-millisecond timestamps the native helper logs with each route.
@@ -74,6 +80,8 @@ export interface NativeResponse {
   targetProfileDirectory?: string;
   profileDirectory?: string;
   appVersion?: string;
+  claimedUrls?: string[];
+  display?: string;
 }
 
 export type LinkDisposition = "current-tab" | "new-background-tab" | "new-foreground-tab";
@@ -96,6 +104,7 @@ export type RuntimeMessage =
   | { type: "REFRESH" }
   | { type: "OPEN_PRIVACY_SETTINGS" }
   | { type: "SET_PROFILE_ROUTING"; enabled: boolean; profileDirectory?: string }
+  | { type: "SET_PROFILE_DISPLAY"; profileDirectory: string; display: string | null }
   | { type: "SAVE_CONFIG"; config: RouterConfig }
   | { type: "ROUTE_NAVIGATION"; url: string; clickedAt?: number }
   | {

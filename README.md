@@ -104,6 +104,8 @@ Click the extension icon to open the options page directly:
 
 Profile switches control routing **from** that profile, not whether it can receive links. Preferences are stored in the native layer's local JSON file, so any participating profile can manage them. Existing local pauses migrate without overriding a preference already saved centrally. Links from other apps still follow the shared rules.
 
+With more than one display connected, **Open links on** in the Profiles menu picks the display each profile's routed links open on, for example the Mac's built-in screen for Personal. The routed tab joins that profile's window on the display, or opens a new window there; tabs you open yourself never move. If the display isn't connected, links open wherever Chrome puts them.
+
 The master switch takes precedence: when it is off, all profile switches show off and are disabled; turning it back on restores their saved preferences. Changes save automatically. Other profiles refresh within one minute; opening the options page syncs immediately. Native routing also checks the latest source-profile preference before launching a link.
 
 ## Use with AI agents (MCP)
@@ -118,6 +120,7 @@ The app includes a [Model Context Protocol](https://modelcontextprotocol.io) ser
 | `open_url` | Opens a URL in a given profile, or routes it like a link from another app |
 | `add_rule`, `update_rule`, `delete_rule`, `move_rule` | Edit rules; new rules go first |
 | `set_routing`, `set_profile_routing` | Turn routing on or off, globally or from one profile |
+| `set_profile_display` | Choose the display a profile's routed links open on |
 
 Each edit applies to the latest saved rules, so it never overwrites a change made on the Rules page. Pass the `revision` from `get_rules` as `expectedRevision` to have an edit refused if the rules changed after the agent read them. Edits are checked like the Rules page: profiles must exist, conditions can't repeat, and conversions can't loop. Open Rules pages pick up the changes within a minute.
 

@@ -7,6 +7,8 @@ public struct AppPaths: Sendable {
     public var chromeExecutable: URL
 
     public var configURL: URL { supportDirectory.appendingPathComponent("config.json") }
+    /// Routed links waiting for their destination profile to move them to its display.
+    public var placementsURL: URL { supportDirectory.appendingPathComponent("pending-placements.json") }
     public var extensionDirectory: URL { supportDirectory.appendingPathComponent("extension") }
     public var chromeLocalState: URL { chromeUserDataDirectory.appendingPathComponent("Local State") }
     public var nativeHostManifest: URL {

@@ -1,3 +1,4 @@
+import { planPlacement } from "./shared/display-placement";
 import { shouldCloseSourceAfterRoute, shouldReplaceLastProfileTab } from "./shared/link-routing";
 import { findMatchingRule, isRedirectRule, isSupportedWebURL, RULE_SUGGESTION_KEY, suggestionForURL } from "./shared/matcher";
 import { buildNavigationRoutingRules } from "./shared/navigation-routing";
@@ -566,6 +567,16 @@ async function setProfileRouting(enabled: boolean, profileDirectory?: string): P
   return refreshNativeDataImpl();
 }
 
+async function setProfileDisplay(profileDirectory: string, display: string | null): Promise<ExtensionStatus> {
+  if (typeof profileDirectory !== "string" || !profileDirectory) throw new Error("Choose an available Chrome profile.");
+  if (display !== null && typeof display !== "string") throw new Error("Choose a display.");
+  const response = await sendNative({ operation: "setProfileDisplay", profileDirectory, display });
+  if (!isRuleSnapshot(response.snapshot) || (response.snapshot.profileDisplays?.[profileDirectory] ?? null) !== (display || null)) {
+    throw new Error("The display could not be confirmed. Update the Profile Link Router app and try again.");
+  }
+  return refreshNativeDataImpl();
+}
+
 async function refreshNativeDataImpl(): Promise<ExtensionStatus> {
   try {
     const [health, profilesResponse, snapshotResponse] = await Promise.all([
@@ -838,6 +849,8 @@ async function handleMessage(message: RuntimeMessage, sender: chrome.runtime.Mes
       return serializeSettings(() => saveConfig(message.config));
     case "SET_PROFILE_ROUTING":
       return serializeSettings(() => setProfileRouting(message.enabled, message.profileDirectory));
+    case "SET_PROFILE_DISPLAY":
+      return serializeSettings(() => setProfileDisplay(message.profileDirectory, message.display));
     case "ROUTE_NAVIGATION":
       return routeNavigation(message, sender);
     case "ROUTE_URL":
@@ -845,11 +858,98 @@ async function handleMessage(message: RuntimeMessage, sender: chrome.runtime.Mes
   }
 }
 
+// Routed links arrive as tabs Chrome opens from the command line, in whichever window
+// it picks. Tabs opened from a page have an opener and are never routed arrivals.
+const PLACEMENT_BATCH_MS = 150;
+const placementCandidates = new Map<number, string>();
+let placementTimer: ReturnType<typeof setTimeout> | undefined;
+
+function placementURL(tab: chrome.tabs.Tab): string | null {
+  const url = tab.pendingUrl || tab.url;
+  return typeof tab.id === "number" && typeof tab.openerTabId !== "number" && !tab.incognito && url && isSupportedWebURL(url)
+    ? url
+    : null;
+}
+
+function queuePlacementCandidates(tabs: chrome.tabs.Tab[]): void {
+  for (const tab of tabs) {
+    const url = placementURL(tab);
+    if (url) placementCandidates.set(tab.id!, url);
+  }
+  if (!placementCandidates.size || placementTimer) return;
+  // One native call covers a burst, such as a launch that restores many tabs.
+  placementTimer = setTimeout(() => {
+    placementTimer = undefined;
+    const batch = new Map(placementCandidates);
+    placementCandidates.clear();
+    void placeRoutedTabs(batch).catch(() => { /* Placement never affects where the link opened. */ });
+  }, PLACEMENT_BATCH_MS);
+}
+
+async function placeRoutedTabs(candidates: Map<number, string>): Promise<void> {
+  const state = await chrome.storage.local.get(STORAGE_KEYS.profileBinding);
+  const profileDirectory = typeof state.profileBinding === "string" ? state.profileBinding : null;
+  if (!profileDirectory) return;
+  const response = await sendNative({ operation: "claimPlacements", profileDirectory, urls: [...new Set(candidates.values())] });
+  const claimed = new Set(response.claimedUrls ?? []);
+  if (!claimed.size || !response.display) return;
+  for (const [tabId, url] of candidates) {
+    if (!claimed.delete(url)) continue;
+    try {
+      await placeTab(tabId, response.display);
+    } catch {
+      // The tab may have closed; it stays wherever Chrome opened it.
+    }
+  }
+}
+
+async function placeTab(tabId: number, display: string): Promise<void> {
+  const tab = await chrome.tabs.get(tabId);
+  const [displays, source, windows] = await Promise.all([
+    chrome.system.display.getInfo(),
+    chrome.windows.get(tab.windowId, { populate: true }),
+    chrome.windows.getAll({ windowTypes: ["normal"] }),
+  ]);
+  const plan = planPlacement(displays, display, source, source.tabs?.length ?? 1, windows);
+  switch (plan.action) {
+    case "none":
+      return;
+    case "moveTab":
+      await chrome.tabs.move(tabId, { windowId: plan.windowId, index: -1 });
+      await chrome.tabs.update(tabId, { active: true });
+      await chrome.windows.update(plan.windowId, { focused: true });
+      return;
+    case "moveWindow": {
+      const restore = source.state === "maximized" || source.state === "fullscreen" ? source.state : null;
+      // A maximized or full-screen window keeps its display until it is a normal window again.
+      if (restore) await chrome.windows.update(source.id!, { state: "normal" });
+      await chrome.windows.update(source.id!, { ...plan.bounds, focused: true });
+      if (restore) await chrome.windows.update(source.id!, { state: restore });
+      return;
+    }
+    case "newWindow": {
+      const created = await chrome.windows.create({ tabId, focused: true, ...plan.bounds });
+      if (source.state === "maximized" && typeof created?.id === "number") {
+        await chrome.windows.update(created.id, { state: "maximized" });
+      }
+      return;
+    }
+  }
+}
+
+chrome.tabs.onCreated.addListener((tab) => {
+  queuePlacementCandidates([tab]);
+});
+
 async function initialize(): Promise<void> {
   await chrome.alarms.clear(LEGACY_REFRESH_ALARM);
   await chrome.alarms.create(REFRESH_ALARM, { periodInMinutes: 1 });
   await cleanupExpiredSessionRoutingState();
   await refreshNativeData();
+  // A link that launched Chrome opened before this worker could see the tab appear.
+  try {
+    queuePlacementCandidates(await chrome.tabs.query({}));
+  } catch { /* Placement is optional. */ }
 }
 
 chrome.runtime.onInstalled.addListener(() => {

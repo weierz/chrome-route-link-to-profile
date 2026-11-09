@@ -38,6 +38,7 @@ public final class ConfigStore: @unchecked Sendable {
             var proposed = proposed
             // Profile preferences change only through their dedicated operation.
             proposed.profileRouting = current.profileRouting
+            proposed.profileDisplays = current.profileDisplays
             return try saveRevision(proposed, after: current.revision)
         }
     }
@@ -67,6 +68,19 @@ public final class ConfigStore: @unchecked Sendable {
             var current = try readOrDefault()
             if onlyIfUnset && current.profileRouting[directory] != nil { return current }
             current.profileRouting[directory] = enabled
+            return try saveRevision(current, after: current.revision)
+        }
+    }
+
+    /// Sets the display a profile's routed links open on; nil clears it.
+    public func setProfileDisplay(_ directory: String, display: String?) throws -> RouterConfig {
+        guard !directory.trimmingCharacters(in: .whitespaces).isEmpty else {
+            throw RouterError("A profile is required.")
+        }
+        let display = display?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return try withLock {
+            var current = try readOrDefault()
+            current.profileDisplays[directory] = display?.isEmpty == false ? display : nil
             return try saveRevision(current, after: current.revision)
         }
     }

@@ -37,7 +37,7 @@ private func ruleIDs(_ value: [String: Any]) -> [String] {
     let tools = try #require((try send(server, "tools/list")["result"] as? [String: Any])?["tools"] as? [[String: Any]])
     #expect(tools.compactMap { $0["name"] as? String } == [
         "list_profiles", "get_rules", "test_url", "open_url", "add_rule", "update_rule",
-        "delete_rule", "move_rule", "set_routing", "set_profile_routing",
+        "delete_rule", "move_rule", "set_routing", "set_profile_routing", "set_profile_display",
     ])
     #expect(server.respond(to: #"{"jsonrpc":"2.0","method":"notifications/initialized"}"#) == nil)
     #expect((try send(server, "nope")["error"] as? [String: Any])?["code"] as? Int == -32601)

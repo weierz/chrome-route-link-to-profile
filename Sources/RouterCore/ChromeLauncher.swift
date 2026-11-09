@@ -7,10 +7,13 @@ public struct ChromeLauncher: Sendable {
         self.paths = paths
     }
 
+    /// With `placeOnDisplay`, the destination profile's extension moves the new tab to the profile's display.
     @discardableResult
-    public func launch(_ url: URL, profileDirectory: String) throws -> Process {
+    public func launch(_ url: URL, profileDirectory: String, placeOnDisplay: Bool = false) throws -> Process {
         guard Matcher.isSupportedWebURL(url) else { throw RouterError("Only HTTP and HTTPS links can be routed.") }
         guard isSafeDirectoryName(profileDirectory) else { throw RouterError("The destination Chrome profile is invalid.") }
+        // Placement is a convenience; the link still opens if it cannot be queued.
+        if placeOnDisplay { try? PlacementQueue(paths: paths).add(url, profileDirectory: profileDirectory) }
         return try spawnChrome(["--profile-directory=\(profileDirectory)", url.absoluteString], failure: "Chrome could not open the routed link.")
     }
 

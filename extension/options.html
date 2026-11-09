@@ -34,6 +34,10 @@
             <p id="profiles-paused" class="panel-note warn" hidden>Routing is paused for all profiles.</p>
             <ul id="profiles-list" class="profiles-list" aria-label="Profiles"></ul>
             <p id="profiles-empty" class="panel-note" hidden>No profiles available.</p>
+            <div id="displays-section" class="panel-section" hidden>
+              <h2 id="displays-heading">Open links on</h2>
+              <ul id="displays-list" class="profiles-list" aria-labelledby="displays-heading"></ul>
+            </div>
           </section>
         </div>
         <p id="current-profile" class="current-profile">Detecting profile…</p>
@@ -117,6 +121,16 @@
           <span class="profile-name"></span>
           <input class="switch profile-toggle" type="checkbox" role="switch">
         </label>
+      </li>
+    </template>
+
+    <template id="display-template">
+      <li>
+        <div class="profile-row display-row">
+          <span class="dot" aria-hidden="true"></span>
+          <span class="profile-name"></span>
+          <select class="select profile-display"></select>
+        </div>
       </li>
     </template>
 

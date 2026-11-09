@@ -1,4 +1,5 @@
 import { compiledRegex, firstConversionLoop, hasTargetURL, isSupportedWebURL, matchesRule, RULE_SUGGESTION_KEY, shadowingRule, suggestionForURL, type RuleSuggestion } from "./shared/matcher";
+import { BUILT_IN_DISPLAY } from "./shared/display-placement";
 import type { ChromeProfile, ExtensionStatus, RouteRule, RouterConfig, RuleSnapshot } from "./shared/types";
 
 let config: RouterConfig | null = null;
@@ -17,6 +18,7 @@ let statusMessage = "";
 let editorSnapshot = "";
 let suggestion: RuleSuggestion | null = null;
 let highlightTimer: ReturnType<typeof setTimeout> | undefined;
+let displays: chrome.system.display.DisplayUnitInfo[] = [];
 
 function element<T extends HTMLElement>(id: string): T {
   const found = document.getElementById(id);
@@ -61,6 +63,10 @@ function updateControls(): void {
   for (const input of document.querySelectorAll<HTMLInputElement>(".profile-toggle")) {
     input.checked = !!config?.enabled && profileEnabled(input.dataset.directory!);
     input.disabled = profilesLocked;
+  }
+  for (const select of document.querySelectorAll<HTMLSelectElement>(".profile-display")) {
+    select.value = config?.profileDisplays?.[select.dataset.directory!] ?? ANY_DISPLAY;
+    select.disabled = isLocked() || isDirty();
   }
   element<HTMLElement>("profiles-paused").hidden = !config || config.enabled;
   const routed = config?.enabled ? profiles.filter((profile) => profileEnabled(profile.directory)).length : 0;
@@ -452,6 +458,7 @@ function renderStatus(status: ExtensionStatus): void {
       ? "Chrome couldn’t identify this profile. Sign in to Chrome with a unique account, then try again. Links will open here until the profile is identified."
       : null);
   renderProfiles();
+  renderDisplays();
   renderNotice();
 }
 
@@ -475,6 +482,86 @@ function renderProfiles(): void {
     }));
   }
   element<HTMLElement>("profiles-empty").hidden = profiles.length > 0;
+}
+
+const ANY_DISPLAY = "";
+
+function displayOptions(chosen: string | undefined): HTMLOptionElement[] {
+  const items = [option(ANY_DISPLAY, "Any display")];
+  const builtIn = displays.find((display) => display.isInternal);
+  const names = [...new Set(displays.filter((display) => !display.isInternal).map((display) => display.name))];
+  items.push(option(BUILT_IN_DISPLAY, builtIn?.name || "Built-in display"));
+  if (!builtIn) items.at(-1)!.textContent += " (disconnected)";
+  items.push(...names.map((name) => option(name, name)));
+  if (chosen && chosen !== BUILT_IN_DISPLAY && !names.includes(chosen)) items.push(option(chosen, `${chosen} (disconnected)`));
+  return items;
+}
+
+let displayRoster = "";
+function renderDisplays(): void {
+  const chosen = Object.values(config?.profileDisplays ?? {});
+  const roster = JSON.stringify([profiles, currentProfile, displays.map((display) => [display.name, display.isInternal]), chosen]);
+  // Choosing a display only matters with more than one, or to undo an earlier choice.
+  element<HTMLElement>("displays-section").hidden = profiles.length === 0 || (displays.length < 2 && chosen.length === 0);
+  if (roster === displayRoster) return;
+  displayRoster = roster;
+  element<HTMLElement>("displays-list").replaceChildren(...profiles.map((profile) => {
+    const row = fromTemplate<HTMLLIElement>("display-template");
+    paintProfile(row.querySelector<HTMLElement>(".display-row")!, profile.directory);
+    const name = row.querySelector<HTMLElement>(".profile-name")!;
+    name.textContent = profileLabel(profile);
+    const select = row.querySelector<HTMLSelectElement>(".profile-display")!;
+    select.id = `profile-display-${profile.directory}`;
+    select.dataset.directory = profile.directory;
+    select.setAttribute("aria-label", `Display for links opened in ${profileLabel(profile)}`);
+    select.append(...displayOptions(config?.profileDisplays?.[profile.directory]));
+    select.value = config?.profileDisplays?.[profile.directory] ?? ANY_DISPLAY;
+    select.addEventListener("change", () => { void saveProfileDisplay(select); });
+    return row;
+  }));
+  updateControls();
+}
+
+async function loadDisplays(): Promise<void> {
+  try {
+    displays = await chrome.system.display.getInfo();
+  } catch {
+    displays = [];
+  }
+  renderDisplays();
+}
+
+async function saveProfileDisplay(select: HTMLSelectElement): Promise<void> {
+  if (!config || isLocked() || isDirty()) return;
+  const directory = select.dataset.directory!;
+  const display = select.value || null;
+  const previous = { ...config.profileDisplays };
+  busy = true;
+  saving = true;
+  updateControls();
+  const applyReadback = (status: ExtensionStatus) => {
+    if (!status.snapshot) throw new Error("Couldn’t confirm the display.");
+    for (const target of [config!, savedConfig!]) {
+      target.profileDisplays = { ...status.snapshot.profileDisplays };
+      target.revision = status.snapshot.revision;
+    }
+    renderStatus(status);
+  };
+  try {
+    applyReadback(assertStatus(await chrome.runtime.sendMessage({ type: "SET_PROFILE_DISPLAY", profileDirectory: directory, display })));
+    setError();
+  } catch (error) {
+    config.profileDisplays = previous;
+    try {
+      applyReadback(assertStatus(await chrome.runtime.sendMessage({ type: "REFRESH" })));
+    } catch { /* Keep the previous choice and show the error if reconciliation is unavailable. */ }
+    setError(error instanceof Error ? error.message : "Couldn’t save the display.");
+  } finally {
+    busy = false;
+    saving = false;
+    updateControls();
+    if (!document.activeElement || document.activeElement === document.body) document.getElementById(select.id)?.focus();
+  }
 }
 
 function editorValues(): string {
@@ -999,7 +1086,9 @@ document.addEventListener("DOMContentLoaded", () => {
   const profilesMenu = document.querySelector<HTMLElement>(".profiles-menu")!;
   element<HTMLButtonElement>("profiles-button").addEventListener("click", () => toggleProfiles(element<HTMLElement>("profiles-panel").hidden === true));
   document.addEventListener("mousedown", (event) => {
-    if (!profilesMenu.contains(event.target as Node)) toggleProfiles(false);
+    // The display menus open outside the panel and must not close it.
+    const target = event.target as Node;
+    if (!profilesMenu.contains(target) && !element<HTMLElement>("select-menu").contains(target)) toggleProfiles(false);
   });
   profilesMenu.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !element<HTMLElement>("profiles-panel").hidden) toggleProfiles(false, true);
@@ -1069,4 +1158,6 @@ document.addEventListener("DOMContentLoaded", () => {
     if (inlineDraft || isDirty() || (!element<HTMLFormElement>("rule-form").hidden && editorValues() !== editorSnapshot)) event.preventDefault();
   });
   void loadRules();
+  void loadDisplays();
+  chrome.system?.display?.onDisplayChanged?.addListener(() => { void loadDisplays(); });
 });

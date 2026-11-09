@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { Window } from "happy-dom";
 import type { ExtensionStatus, RouterConfig } from "../src/shared/types";
 
-async function setup(missingProfile = false, overrides: Partial<ExtensionStatus> = {}, userAgent?: string, session: Record<string, unknown> = {}) {
+async function setup(missingProfile = false, overrides: Partial<ExtensionStatus> = {}, userAgent?: string, session: Record<string, unknown> = {},
+  displays: { name: string; isInternal: boolean }[] = []) {
   const window = new Window({
     settings: { disableCSSFileLoading: true, disableJavaScriptFileLoading: true, ...(userAgent ? { navigator: { userAgent } } : {}) },
   });
@@ -27,6 +28,7 @@ async function setup(missingProfile = false, overrides: Partial<ExtensionStatus>
   let rejectSave = false;
   const writes: RouterConfig[] = [];
   const profileWrites: { directory: string; enabled: boolean }[] = [];
+  const displayWrites: { directory: string; display: string | null }[] = [];
   const storageListeners: ((changes: Record<string, { newValue?: unknown }>, area: string) => void)[] = [];
   const storage = {
     session: {
@@ -40,8 +42,16 @@ async function setup(missingProfile = false, overrides: Partial<ExtensionStatus>
     for (const listener of storageListeners) listener({ ruleSuggestion: { newValue: session.ruleSuggestion } }, "session");
     await flush();
   };
-  Object.assign(window, { structuredClone, chrome: { storage, runtime: { sendMessage: async (message: { type: string; config: RouterConfig; enabled: boolean; profileDirectory: string }) => {
+  const system = { display: { getInfo: async () => displays, onDisplayChanged: { addListener() {} } } };
+  Object.assign(window, { structuredClone, chrome: { storage, system, runtime: { sendMessage: async (message: { type: string; config: RouterConfig; enabled: boolean; profileDirectory: string; display: string | null }) => {
     if (message.type === "OPEN_PRIVACY_SETTINGS") { opened.push(message.type); return { ok: true }; }
+    if (message.type === "SET_PROFILE_DISPLAY") {
+      displayWrites.push({ directory: message.profileDirectory, display: message.display });
+      const profileDisplays = { ...status.snapshot!.profileDisplays };
+      if (message.display) profileDisplays[message.profileDirectory] = message.display;
+      else delete profileDisplays[message.profileDirectory];
+      status.snapshot = { ...status.snapshot!, revision: status.snapshot!.revision + 1, profileDisplays };
+    }
     if (message.type === "SET_PROFILE_ROUTING") {
       profileWrites.push({ directory: message.profileDirectory, enabled: message.enabled });
       status.snapshot!.profileRouting = { ...status.snapshot!.profileRouting, [message.profileDirectory]: message.enabled };
@@ -60,7 +70,7 @@ async function setup(missingProfile = false, overrides: Partial<ExtensionStatus>
   window.document.dispatchEvent(new window.Event("DOMContentLoaded"));
   const flush = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); };
   await flush();
-  return { window, writes, profileWrites, opened, flush, session, suggest, finish: () => finish(), fail: () => { rejectSave = true; } };
+  return { window, writes, profileWrites, displayWrites, opened, flush, session, suggest, finish: () => finish(), fail: () => { rejectSave = true; } };
 }
 
 describe("quiet autosave", () => {
@@ -592,5 +602,41 @@ describe("toolbar site suggestion", () => {
     } finally {
       await ui.window.happyDOM.close();
     }
+  });
+});
+
+describe("display choice", () => {
+  const displays = [{ name: "Built-in Retina Display", isInternal: true }, { name: "DELL U2720Q", isInternal: false }];
+
+  test("is hidden with one display and offers each display with more", async () => {
+    const single = await setup(false, {}, undefined, {}, [displays[0]]);
+    expect(single.window.document.getElementById("displays-section")!.hasAttribute("hidden")).toBe(true);
+    const ui = await setup(false, {}, undefined, {}, displays);
+    const doc = ui.window.document;
+    expect(doc.getElementById("displays-section")!.hasAttribute("hidden")).toBe(false);
+    const select = doc.getElementById("profile-display-Default") as unknown as HTMLSelectElement;
+    expect([...select.options].map((item) => [item.value, item.textContent])).toEqual([
+      ["", "Any display"], ["builtIn", "Built-in Retina Display"], ["DELL U2720Q", "DELL U2720Q"],
+    ]);
+    select.value = "builtIn";
+    select.dispatchEvent(new ui.window.Event("change") as unknown as Event);
+    await ui.flush();
+    expect(ui.displayWrites).toEqual([{ directory: "Default", display: "builtIn" }]);
+    expect(ui.writes).toHaveLength(0);
+    expect((doc.getElementById("profile-display-Default") as unknown as HTMLSelectElement).value).toBe("builtIn");
+  });
+
+  test("keeps a disconnected choice visible so it can be cleared", async () => {
+    const ui = await setup(false, { snapshot: { schemaVersion: 1, revision: 1, enabled: true, rules: [], profileDisplays: { "Profile 1": "LG UltraFine" } } },
+      undefined, {}, [displays[0]]);
+    const doc = ui.window.document;
+    expect(doc.getElementById("displays-section")!.hasAttribute("hidden")).toBe(false);
+    const select = doc.getElementById("profile-display-Profile 1") as unknown as HTMLSelectElement;
+    expect(select.value).toBe("LG UltraFine");
+    expect(select.selectedOptions[0].textContent).toBe("LG UltraFine (disconnected)");
+    select.value = "";
+    select.dispatchEvent(new ui.window.Event("change") as unknown as Event);
+    await ui.flush();
+    expect(ui.displayWrites).toEqual([{ directory: "Profile 1", display: null }]);
   });
 });

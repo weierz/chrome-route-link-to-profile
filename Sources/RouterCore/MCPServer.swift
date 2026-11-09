@@ -93,7 +93,8 @@ public struct MCPServer: Sendable {
             let url = try arguments.webURL()
             if let profile = try arguments.string("profile") {
                 let directory = try profileDirectory(profile, in: try discovery.profiles())
-                try ChromeLauncher(paths: paths).launch(url, profileDirectory: directory)
+                try ChromeLauncher(paths: paths).launch(url, profileDirectory: directory,
+                                                        placeOnDisplay: try store.load().profileDisplays[directory] != nil)
                 return URLOpening(opened: true, reason: "profileRequested", profileDirectory: directory)
             }
             let outcome = try RouteEngine(paths: paths).routeExternal(url)
@@ -106,6 +107,12 @@ public struct MCPServer: Sendable {
             let enabled = try arguments.requiredBool("enabled")
             return RuleEdit(snapshot: RuleSnapshot(try store.update(expectedRevision: try arguments.revision()) {
                 $0.profileRouting[directory] = enabled
+            }))
+        case "set_profile_display":
+            let directory = try profileDirectory(try arguments.requiredString("profile"), in: try discovery.profiles())
+            let display = try arguments.string("display")
+            return RuleEdit(snapshot: RuleSnapshot(try store.update(expectedRevision: try arguments.revision()) {
+                $0.profileDisplays[directory] = display?.isEmpty == false ? display : nil
             }))
         default:
             return try editRules(name, arguments, store: store, profiles: try discovery.profiles())
@@ -368,7 +375,7 @@ extension MCPServer {
                  "Lists the local Google Chrome profiles: directory (used in rules) and display name. Default comes first.",
                  schema([:]), readOnly: true),
             tool("get_rules", "Get routing rules",
-                 "Returns the routing configuration: revision, the master switch (enabled), rules in matching order, and profileRouting (per source profile; a missing entry means on).",
+                 "Returns the routing configuration: revision, the master switch (enabled), rules in matching order, profileRouting (per source profile; a missing entry means on), and profileDisplays (per destination profile, the display its routed links open on).",
                  schema([:]), readOnly: true),
             tool("test_url", "Test a URL",
                  "Shows where a link from another app would open, without opening it: the matching rule, the URL after conversions, and the profile.",
@@ -399,6 +406,11 @@ extension MCPServer {
             tool("set_profile_routing", "Turn routing from a profile on or off",
                  "Turns routing of links opened in a profile on or off. It does not stop links being routed to that profile.",
                  schema(["profile": profile, "enabled": ["type": "boolean"], "expectedRevision": revision], required: ["profile", "enabled"])),
+            tool("set_profile_display", "Choose the display a profile opens links on",
+                 "Sets the display that links routed to a profile open on, when it is connected. Omit display or pass an empty string to let Chrome choose.",
+                 schema(["profile": profile,
+                         "display": ["type": "string", "description": "\(DisplayPreference.builtIn) for the Mac's built-in screen, or an external display's name as Chrome reports it."],
+                         "expectedRevision": revision], required: ["profile"])),
         ]
     }
 }

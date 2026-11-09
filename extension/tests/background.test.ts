@@ -8,7 +8,12 @@ type MessageListener = (
   respond: (response: unknown) => void,
 ) => void;
 
-const listeners: { action?: (tab?: chrome.tabs.Tab) => void; message?: MessageListener; removed?: (tabId: number) => void } = {};
+const listeners: {
+  action?: (tab?: chrome.tabs.Tab) => void;
+  message?: MessageListener;
+  removed?: (tabId: number) => void;
+  created?: (tab: chrome.tabs.Tab) => void;
+} = {};
 const originalChrome = globalThis.chrome;
 const profiles = [
   { directory: "Default", displayName: "Personal" },
@@ -40,6 +45,15 @@ let nativeSnapshot: RuleSnapshot;
 let rejectRuleInstall: boolean;
 let profilesFailure: NativeResponse | null;
 let appVersion: string;
+let pendingPlacements: string[];
+const moveTab = mock(async (_tabId: number, _options: { windowId: number; index: number }) => ({}));
+const createWindow = mock(async (_options: chrome.windows.CreateData) => ({ id: 9 }));
+const updateWindow = mock(async (_windowId: number, _options: chrome.windows.UpdateInfo) => ({}));
+const builtIn = { id: "1", name: "Built-in Retina Display", isInternal: true,
+  bounds: { left: 0, top: 0, width: 1470, height: 956 }, workArea: { left: 0, top: 33, width: 1470, height: 923 } };
+const external = { id: "2", name: "DELL U2720Q", isInternal: false,
+  bounds: { left: 1470, top: 0, width: 2560, height: 1440 }, workArea: { left: 1470, top: 25, width: 2560, height: 1415 } };
+let windowsList: chrome.windows.Window[];
 const reload = mock(() => {});
 let dynamicRules: chrome.declarativeNetRequest.Rule[];
 const openOptionsPage = mock(async () => {});
@@ -52,6 +66,18 @@ const sendNativeMessage = mock(async (_host: string, request: NativeRequest) => 
     case "getRuleSnapshot": return { ok: true, snapshot: nativeSnapshot };
     case "identifyProfile": return { ok: true, profileDirectory: identifiedDirectory };
     case "routeUrl": return nativeRoute;
+    case "claimPlacements": {
+      const claimedUrls = (request.urls ?? []).filter((url) => pendingPlacements.includes(url));
+      pendingPlacements = pendingPlacements.filter((url) => !claimedUrls.includes(url));
+      return { ok: true, claimedUrls, display: nativeSnapshot.profileDisplays?.[request.profileDirectory!] };
+    }
+    case "setProfileDisplay": {
+      const profileDisplays = { ...nativeSnapshot.profileDisplays };
+      if (request.display) profileDisplays[request.profileDirectory!] = request.display;
+      else delete profileDisplays[request.profileDirectory!];
+      nativeSnapshot = { ...nativeSnapshot, revision: nativeSnapshot.revision + 1, profileDisplays };
+      return { ok: true, snapshot: nativeSnapshot };
+    }
     case "setProfileRouting": {
       if (!profiles.some((profile) => profile.directory === request.profileDirectory)) throw new Error("The Chrome profile is unavailable.");
       const directory = request.profileDirectory!;
@@ -132,8 +158,18 @@ beforeAll(async () => {
       },
     },
     alarms: { onAlarm: unusedEvent() },
+    system: { display: { getInfo: async () => [builtIn, external] } },
+    windows: {
+      get: async (id: number) => windowsList.find((window) => window.id === id),
+      getAll: async () => windowsList,
+      update: updateWindow,
+      create: createWindow,
+    },
     tabs: {
       onRemoved: { addListener: (listener: (tabId: number) => void) => { listeners.removed = listener; } },
+      onCreated: { addListener: (listener: (tab: chrome.tabs.Tab) => void) => { listeners.created = listener; } },
+      get: async (id: number) => ({ id, windowId: 1 }),
+      move: moveTab,
       query: async () => [{ id: 42, windowId: 1 }, { id: 43, windowId: 1 }],
       remove: removeTab,
       update: async () => ({}),
@@ -163,6 +199,11 @@ beforeEach(() => {
   openOptionsPage.mockClear();
   removeTab.mockClear();
   sendNativeMessage.mockClear();
+  pendingPlacements = [];
+  windowsList = [];
+  moveTab.mockClear();
+  createWindow.mockClear();
+  updateWindow.mockClear();
 });
 
 function deferred<T>() {
@@ -499,5 +540,51 @@ describe("native errors and app updates", () => {
     appVersion = manifest.version;
     await message({ type: "REFRESH" });
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("display placement", () => {
+  function arrive(tab: Partial<chrome.tabs.Tab>): Promise<void> {
+    listeners.created!({ windowId: 1, ...tab } as chrome.tabs.Tab);
+    return new Promise((resolve) => setTimeout(resolve, 200));
+  }
+
+  test("a routed tab moves to the profile's window on its display", async () => {
+    nativeSnapshot.profileDisplays = { Default: "builtIn" };
+    pendingPlacements = ["https://example.com/"];
+    windowsList = [
+      { id: 1, left: 1600, top: 50, width: 1200, height: 900, state: "normal", type: "normal", tabs: [{}, {}] },
+      { id: 2, left: 100, top: 50, width: 1200, height: 800, state: "normal", type: "normal" },
+    ] as chrome.windows.Window[];
+    await arrive({ id: 7, pendingUrl: "https://example.com/" });
+    expect(moveTab).toHaveBeenCalledWith(7, { windowId: 2, index: -1 });
+    expect(updateWindow).toHaveBeenCalledWith(2, { focused: true });
+  });
+
+  test("a routed tab gets a new window when the display has none", async () => {
+    nativeSnapshot.profileDisplays = { Default: "builtIn" };
+    pendingPlacements = ["https://example.com/"];
+    windowsList = [{ id: 1, left: 1600, top: 50, width: 1200, height: 800, state: "normal", type: "normal", tabs: [{}, {}] }] as chrome.windows.Window[];
+    await arrive({ id: 7, pendingUrl: "https://example.com/" });
+    expect(createWindow).toHaveBeenCalledWith({ tabId: 7, focused: true, left: 135, top: 95, width: 1200, height: 800 });
+  });
+
+  test("tabs the user opened are never claimed or moved", async () => {
+    nativeSnapshot.profileDisplays = { Default: "builtIn" };
+    windowsList = [{ id: 1, left: 1600, top: 50, width: 1200, height: 800, state: "normal", type: "normal", tabs: [{}, {}] }] as chrome.windows.Window[];
+    await arrive({ id: 7, pendingUrl: "https://example.com/" });
+    await arrive({ id: 8, openerTabId: 3, pendingUrl: "https://example.com/" });
+    await arrive({ id: 9, pendingUrl: "chrome://newtab/" });
+    expect(sendNativeMessage.mock.calls.filter(([, request]) => request.operation === "claimPlacements")).toHaveLength(1);
+    expect(moveTab).not.toHaveBeenCalled();
+    expect(createWindow).not.toHaveBeenCalled();
+  });
+
+  test("the display choice is saved and confirmed", async () => {
+    const status = await new Promise<ExtensionStatus>((resolve) => {
+      listeners.message!({ type: "SET_PROFILE_DISPLAY", profileDirectory: "Profile 1", display: "DELL U2720Q" }, {},
+        (response) => resolve(response as ExtensionStatus));
+    });
+    expect(status.snapshot?.profileDisplays).toEqual({ "Profile 1": "DELL U2720Q" });
   });
 });
