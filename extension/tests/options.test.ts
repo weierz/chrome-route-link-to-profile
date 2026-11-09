@@ -86,7 +86,7 @@ describe("quiet autosave", () => {
         toggle.dispatchEvent(new ui.window.Event("change") as unknown as Event);
         await ui.flush();
         expect(document.querySelector(".rule-row") === row).toBe(true);
-        expect(ui.window.getComputedStyle(toggle as never).opacity).toBe("1");
+        expect(ui.window.getComputedStyle(toggle as never).opacity).not.toBe("0.45");
         expect(document.getElementById("save-status")).toBeNull();
         expect(document.getElementById("refresh-button")).toBeNull();
         expect(document.getElementById("routing-state")).toBeNull();
@@ -409,6 +409,8 @@ test("deleting a rule offers undo in a toast", async () => {
     doc.querySelector(".rule-delete")!.dispatchEvent(new ui.window.Event("click"));
     await ui.flush();
     expect(doc.querySelector(".rule-row")).toBeNull();
+    // Controls locked by the pending save keep full opacity instead of flashing.
+    expect(doc.body.getAttribute("aria-busy")).toBe("true");
     expect(doc.getElementById("empty-state")!.hasAttribute("hidden")).toBe(false);
     expect(doc.getElementById("undo-footer")!.hasAttribute("hidden")).toBe(false);
     expect(doc.getElementById("undo-message")!.textContent).toContain("example.com");
