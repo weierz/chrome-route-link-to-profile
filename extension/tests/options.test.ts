@@ -45,6 +45,7 @@ async function setup(missingProfile = false, overrides: Partial<ExtensionStatus>
   const system = { display: { getInfo: async () => displays, onDisplayChanged: { addListener() {} } } };
   Object.assign(window, { structuredClone, chrome: { storage, system, runtime: { sendMessage: async (message: { type: string; config: RouterConfig; enabled: boolean; profileDirectory: string; display: string | null }) => {
     if (message.type === "OPEN_PRIVACY_SETTINGS") { opened.push(message.type); return { ok: true }; }
+    if (message.type === "GET_DISPLAY_MAKERS") return { ok: true, displays: [{ name: "DELL U2720Q", maker: "Dell" }, { name: "Q24V4W1G5", maker: "AOC" }] };
     if (message.type === "SET_PROFILE_DISPLAY") {
       displayWrites.push({ directory: message.profileDirectory, display: message.display });
       const profileDisplays = { ...status.snapshot!.profileDisplays };
@@ -607,7 +608,7 @@ describe("toolbar site suggestion", () => {
 
 describe("display choice", () => {
   const displays = [
-    { id: "2", name: "DELL U2720Q", isInternal: false, bounds: { left: -200, top: -1440, width: 2560, height: 1440 } },
+    { id: "2", name: "Q24V4W1G5", isInternal: false, bounds: { left: -200, top: -1440, width: 2560, height: 1440 } },
     { id: "1", name: "Built-in Retina Display", isInternal: true, bounds: { left: 0, top: 0, width: 1470, height: 956 } },
   ];
 
@@ -619,7 +620,7 @@ describe("display choice", () => {
     expect(doc.getElementById("displays-section")!.hasAttribute("hidden")).toBe(false);
     const select = doc.getElementById("profile-display-Default") as unknown as HTMLSelectElement;
     expect([...select.options].map((item) => [item.value, item.textContent])).toEqual([
-      ["", "Any display"], ["builtIn", "Built-in Retina Display · 1470×956"], ["DELL U2720Q", "DELL U2720Q · 2560×1440, above"],
+      ["", "Any display"], ["builtIn", "Built-in Retina Display · 1470×956"], ["Q24V4W1G5", "AOC Q24V4W1G5 · 2560×1440, above"],
     ]);
     select.value = "builtIn";
     select.dispatchEvent(new ui.window.Event("change") as unknown as Event);

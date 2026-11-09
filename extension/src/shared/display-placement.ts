@@ -65,12 +65,19 @@ function displayPosition(display: DisplayLike, displays: DisplayLike[]): string 
   return dy < 0 ? "above" : "below";
 }
 
+/** The display's name, led by its maker when the name doesn't already say it. */
+export function displayName(display: DisplayLike, makers: Record<string, string> = {}): string {
+  const name = display.name || (display.isInternal ? "Built-in display" : "Display");
+  const maker = display.isInternal ? undefined : makers[display.name];
+  return maker && !name.toLowerCase().startsWith(maker.toLowerCase()) ? `${maker} ${name}` : name;
+}
+
 /** Every connected display, built-in first then left to right, with labels that tell them apart. */
-export function displayChoices(displays: DisplayLike[]): { value: string; label: string }[] {
+export function displayChoices(displays: DisplayLike[], makers: Record<string, string> = {}): { value: string; label: string }[] {
   return [...displays]
     .sort((a, b) => Number(b.isInternal) - Number(a.isInternal) || a.bounds.left - b.bounds.left || a.bounds.top - b.bounds.top)
     .map((display) => {
-      const name = display.name || (display.isInternal ? "Built-in display" : "Display");
+      const name = displayName(display, makers);
       const details = [`${display.bounds.width}×${display.bounds.height}`, displayPosition(display, displays)].filter(Boolean);
       return { value: displayKey(display, displays), label: `${name} · ${details.join(", ")}` };
     });

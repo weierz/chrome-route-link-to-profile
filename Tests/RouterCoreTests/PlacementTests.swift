@@ -48,3 +48,16 @@ import Testing
     let json = #"{"schemaVersion":1,"revision":1,"enabled":true,"rules":[],"defaultAction":"chrome-normal"}"#
     #expect(try JSONDecoder().decode(RouterConfig.self, from: Data(json.utf8)).profileDisplays.isEmpty)
 }
+
+@Test func displayMakersUseBrandNamesAndSkipUnknownCodes() {
+    #expect(DisplayMakers.brand(forCode: "AOC") == "AOC")
+    #expect(DisplayMakers.brand(forCode: "gsm") == "LG")
+    #expect(DisplayMakers.brand(forCode: "DEL") == "Dell")
+    #expect(DisplayMakers.brand(forCode: "ZZZ") == nil)
+}
+
+@Test func hostListsDisplaysWithoutFailing() {
+    let response = NativeHost(paths: AppPaths.live).respond(to: NativeRequest(operation: "listDisplays"))
+    #expect(response.ok)
+    #expect(response.displays != nil)
+}

@@ -849,6 +849,10 @@ async function handleMessage(message: RuntimeMessage, sender: chrome.runtime.Mes
       return serializeSettings(() => saveConfig(message.config));
     case "SET_PROFILE_ROUTING":
       return serializeSettings(() => setProfileRouting(message.enabled, message.profileDirectory));
+    case "GET_DISPLAY_MAKERS": {
+      const response = await sendNative({ operation: "listDisplays" });
+      return { ok: true, displays: Array.isArray(response.displays) ? response.displays : [] };
+    }
     case "SET_PROFILE_DISPLAY":
       return serializeSettings(() => setProfileDisplay(message.profileDirectory, message.display));
     case "ROUTE_NAVIGATION":

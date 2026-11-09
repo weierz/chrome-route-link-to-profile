@@ -71,6 +71,8 @@ public struct NativeHost: Sendable {
             guard let directory = request.profileDirectory else { throw RouterError("A profile is required.") }
             guard discovery.contains(directory) else { throw RouterError("The Chrome profile is unavailable.") }
             response.snapshot = RuleSnapshot(try store.setProfileDisplay(directory, display: request.display))
+        case "listDisplays":
+            response.displays = DisplayMakers.connected()
         case "claimPlacements":
             guard let directory = request.profileDirectory else { throw RouterError("A profile is required.") }
             let claimed = try PlacementQueue(paths: paths).claim(request.urls ?? [], profileDirectory: directory)

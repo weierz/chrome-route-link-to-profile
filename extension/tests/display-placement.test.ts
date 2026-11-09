@@ -55,6 +55,14 @@ describe("listing displays", () => {
     ]);
   });
 
+  test("leads with the maker when the name doesn't already", () => {
+    const aoc = { ...external, name: "Q24V4W1G5" };
+    expect(displayChoices([builtIn, aoc], { Q24V4W1G5: "AOC", "Built-in Retina Display": "Apple" }).map((choice) => choice.label)).toEqual([
+      "Built-in Retina Display · 1470×956", "AOC Q24V4W1G5 · 2560×1440, right",
+    ]);
+    expect(displayChoices([external], { "DELL U2720Q": "Dell" })[0].label).toBe("DELL U2720Q · 2560×1440");
+  });
+
   test("tells identical monitors apart by id", () => {
     const left = twin("7", -2560);
     const right = twin("8", 1470);

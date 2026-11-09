@@ -158,6 +158,8 @@ public struct NativeResponse: Codable, Equatable, Sendable {
     public var claimedUrls: [String]?
     /// For claimPlacements: the display the profile's links open on.
     public var display: String?
+    /// For listDisplays: connected displays whose maker is known.
+    public var displays: [DisplayInfo]?
 
     public static var success: NativeResponse { NativeResponse(ok: true) }
 

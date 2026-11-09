@@ -42,6 +42,7 @@ export interface NativeRequest {
     | "setProfileRouting"
     | "setProfileDisplay"
     | "claimPlacements"
+    | "listDisplays"
     | "openPrivacySettings";
   profileDirectory?: string;
   enabled?: boolean;
@@ -82,6 +83,13 @@ export interface NativeResponse {
   appVersion?: string;
   claimedUrls?: string[];
   display?: string;
+  displays?: DisplayInfo[];
+}
+
+// A connected display's maker, which Chrome does not report.
+export interface DisplayInfo {
+  name: string;
+  maker: string;
 }
 
 export type LinkDisposition = "current-tab" | "new-background-tab" | "new-foreground-tab";
@@ -105,6 +113,7 @@ export type RuntimeMessage =
   | { type: "OPEN_PRIVACY_SETTINGS" }
   | { type: "SET_PROFILE_ROUTING"; enabled: boolean; profileDirectory?: string }
   | { type: "SET_PROFILE_DISPLAY"; profileDirectory: string; display: string | null }
+  | { type: "GET_DISPLAY_MAKERS" }
   | { type: "SAVE_CONFIG"; config: RouterConfig }
   | { type: "ROUTE_NAVIGATION"; url: string; clickedAt?: number }
   | {

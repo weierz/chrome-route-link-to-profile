@@ -19,6 +19,8 @@ let editorSnapshot = "";
 let suggestion: RuleSuggestion | null = null;
 let highlightTimer: ReturnType<typeof setTimeout> | undefined;
 let displays: chrome.system.display.DisplayUnitInfo[] = [];
+// Model name → maker, from the native app; Chrome reports only the model.
+let displayMakers: Record<string, string> = {};
 
 function element<T extends HTMLElement>(id: string): T {
   const found = document.getElementById(id);
@@ -487,7 +489,7 @@ function renderProfiles(): void {
 const ANY_DISPLAY = "";
 
 function displayOptions(chosen: string | undefined): HTMLOptionElement[] {
-  const choices = displayChoices(displays);
+  const choices = displayChoices(displays, displayMakers);
   const items = [option(ANY_DISPLAY, "Any display"), ...choices.map((choice) => option(choice.value, choice.label))];
   if (chosen && !choices.some((choice) => choice.value === chosen)) {
     const name = chosen === BUILT_IN_DISPLAY ? "Built-in display" : chosen.startsWith("id:") ? "Display" : chosen;
@@ -499,7 +501,7 @@ function displayOptions(chosen: string | undefined): HTMLOptionElement[] {
 let displayRoster = "";
 function renderDisplays(): void {
   const chosen = Object.values(config?.profileDisplays ?? {});
-  const roster = JSON.stringify([profiles, currentProfile, displayChoices(displays), chosen]);
+  const roster = JSON.stringify([profiles, currentProfile, displayChoices(displays, displayMakers), chosen]);
   // Choosing a display only matters with more than one, or to undo an earlier choice.
   element<HTMLElement>("displays-section").hidden = profiles.length === 0 || (displays.length < 2 && chosen.length === 0);
   if (roster === displayRoster) return;
@@ -526,6 +528,14 @@ async function loadDisplays(): Promise<void> {
     displays = await chrome.system.display.getInfo();
   } catch {
     displays = [];
+  }
+  renderDisplays();
+  if (!displays.some((display) => !display.isInternal)) return;
+  try {
+    const response = await chrome.runtime.sendMessage({ type: "GET_DISPLAY_MAKERS" }) as { displays?: { name: string; maker: string }[] } | undefined;
+    displayMakers = Object.fromEntries((response?.displays ?? []).map((info) => [info.name, info.maker]));
+  } catch {
+    // Without makers the menu shows the model names Chrome reports.
   }
   renderDisplays();
 }
