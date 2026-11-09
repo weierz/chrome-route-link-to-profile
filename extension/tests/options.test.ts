@@ -173,7 +173,7 @@ test("rules render as an ordered table with profile colors", async () => {
   try {
     const doc = ui.window.document;
     expect(doc.querySelector("[role=tablist]")).toBeNull();
-    expect([...doc.querySelectorAll("#profiles-list .profile-row")].map((item) => item.getAttribute("data-color"))).toEqual(["0", "1"]);
+    expect([...doc.querySelectorAll("#profiles-list .profile-cell")].map((item) => item.getAttribute("data-color"))).toEqual(["0", "1"]);
     expect(doc.querySelector(".rule-row .destination")!.getAttribute("data-color")).toBe("0");
     expect(doc.getElementById("handle-one")!.textContent).toBe("1");
     expect(doc.getElementById("rules-count")!.textContent).toBe("1");
@@ -614,10 +614,11 @@ describe("display choice", () => {
 
   test("is hidden with one display and offers each display with more", async () => {
     const single = await setup(false, {}, undefined, {}, [displays[1]]);
-    expect(single.window.document.getElementById("displays-section")!.hasAttribute("hidden")).toBe(true);
+    expect(single.window.document.getElementById("displays-column")!.getAttribute("style") ?? "").toContain("hidden");
+    expect(single.window.document.getElementById("profile-toggle-Default")).not.toBeNull();
     const ui = await setup(false, {}, undefined, {}, displays);
     const doc = ui.window.document;
-    expect(doc.getElementById("displays-section")!.hasAttribute("hidden")).toBe(false);
+    expect(doc.getElementById("displays-column")!.getAttribute("style") ?? "").not.toContain("hidden");
     const select = doc.getElementById("profile-display-Default") as unknown as HTMLSelectElement;
     expect([...select.options].map((item) => [item.value, item.textContent])).toEqual([
       ["", "Any display"], ["builtIn", "Built-in Retina Display · 1470×956"], ["Q24V4W1G5", "AOC Q24V4W1G5 · 2560×1440, above"],
@@ -628,13 +629,16 @@ describe("display choice", () => {
     expect(ui.displayWrites).toEqual([{ directory: "Default", display: "builtIn" }]);
     expect(ui.writes).toHaveLength(0);
     expect((doc.getElementById("profile-display-Default") as unknown as HTMLSelectElement).value).toBe("builtIn");
+    const tag = doc.querySelector(".rule-row .display-tag")!;
+    expect(tag.hasAttribute("hidden")).toBe(false);
+    expect(tag.textContent).toBe("Built-in");
   });
 
   test("keeps a disconnected choice visible so it can be cleared", async () => {
     const ui = await setup(false, { snapshot: { schemaVersion: 1, revision: 1, enabled: true, rules: [], profileDisplays: { "Profile 1": "LG UltraFine" } } },
       undefined, {}, [displays[1]]);
     const doc = ui.window.document;
-    expect(doc.getElementById("displays-section")!.hasAttribute("hidden")).toBe(false);
+    expect(doc.getElementById("displays-column")!.getAttribute("style") ?? "").not.toContain("hidden");
     const select = doc.getElementById("profile-display-Profile 1") as unknown as HTMLSelectElement;
     expect(select.value).toBe("LG UltraFine");
     expect(select.selectedOptions[0].textContent).toBe("LG UltraFine (disconnected)");
@@ -643,4 +647,28 @@ describe("display choice", () => {
     await ui.flush();
     expect(ui.displayWrites).toEqual([{ directory: "Profile 1", display: null }]);
   });
+});
+
+test("rules no routing profile can send links to are dimmed", async () => {
+  const ui = await setup(false, { snapshot: { schemaVersion: 1, revision: 1, enabled: true, rules: [
+    { id: "home", name: "", enabled: true, matchType: "contains", pattern: "github.com", targetProfileDirectory: "Default" },
+    { id: "work", name: "", enabled: true, matchType: "contains", pattern: "slack.com", targetProfileDirectory: "Profile 1" },
+  ] } });
+  try {
+    const doc = ui.window.document;
+    const row = (id: string) => doc.querySelector(`[data-id="${id}"]`)!;
+    expect(row("home").hasAttribute("data-unreachable")).toBe(false);
+    expect(row("work").hasAttribute("data-unreachable")).toBe(false);
+    const personal = doc.getElementById("profile-toggle-Default") as unknown as HTMLInputElement;
+    personal.checked = false;
+    personal.dispatchEvent(new ui.window.Event("change") as unknown as Event);
+    await ui.flush();
+    // Only Personal could send links to Work, so Work's rule can't fire in Chrome.
+    expect(row("work").hasAttribute("data-unreachable")).toBe(true);
+    expect(row("home").hasAttribute("data-unreachable")).toBe(false);
+    personal.checked = true;
+    personal.dispatchEvent(new ui.window.Event("change") as unknown as Event);
+    await ui.flush();
+    expect(row("work").hasAttribute("data-unreachable")).toBe(false);
+  } finally { await ui.window.happyDOM.close(); }
 });

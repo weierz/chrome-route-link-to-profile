@@ -27,7 +27,7 @@
   --toast-text: #fafafa;
   --toast-action: #93b4ff;
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
-  --cols: 48px 104px minmax(0, 1fr) 176px 52px 40px;
+  --cols: 48px 104px minmax(0, 1fr) 248px 52px 40px;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   font-size: 13px;
   color: var(--text);
@@ -135,22 +135,21 @@ main.wrap { padding-block: 28px 96px; }
 .notice-title { font-weight: 600; }
 .notice-actions { display: flex; align-items: center; gap: 8px; }
 
-/* Profiles menu */
-.profiles-menu { position: relative; }
-.menu.profiles-panel { position: absolute; top: calc(100% + 6px); inset-inline-end: 0; width: 340px; max-height: calc(100vh - 64px); padding: 12px 6px 6px; }
-.profiles-panel h2 { padding-inline: 8px; font-size: 13px; font-weight: 600; }
-.panel-note { margin: 2px 8px 8px; color: var(--secondary); font-size: 12px; }
-.panel-note.warn { color: var(--amber); }
+/* Profiles table */
+.profiles { margin-top: 32px; }
+.profiles-head, .profile-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 300px) 96px; align-items: center; column-gap: 8px; padding-inline: 12px; }
+.profiles-head { height: 34px; border-bottom: 1px solid var(--line); background: var(--subtle); color: var(--secondary); font-size: 12px; font-weight: 500; }
+.profiles-head span:nth-child(2) { padding-inline-start: 8px; }
+.profiles-head span:last-child { text-align: center; }
 .profiles-list { margin: 0; padding: 0; list-style: none; }
-.profile-row { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 8px; border-radius: 6px; cursor: pointer; }
-.profile-row:hover { background: var(--hover); }
-.profile-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile-row { min-height: 44px; border-bottom: 1px solid var(--line); }
+.profile-row:last-child { border-bottom: 0; }
+.profile-row:hover { background: var(--subtle); }
+.profile-cell { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.profile-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .profile-tag { margin-inline-start: 6px; color: var(--secondary); font-size: 12px; }
-#profiles-button .count { padding-block: 0; }
-.panel-section { margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--line); }
-.panel-section h2 { margin-bottom: 4px; }
-.display-row { cursor: default; }
-.display-row .select { flex: 0 1 auto; max-width: 200px; color: var(--secondary); }
+.profile-display { justify-self: start; }
+.profile-toggle { justify-self: center; }
 
 /* Rules toolbar */
 .rules-toolbar { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
@@ -202,6 +201,11 @@ main.wrap { padding-block: 28px 96px; }
 .rule-row[data-enabled="false"] :is(.rule-pattern, .rule-target, .rule-url) { color: var(--secondary); }
 .rule-row[data-enabled="false"]:not([data-missing="true"]) :not([data-color="current"]) > .dot { background: var(--faint); }
 .rule-row[data-missing="true"] .rule-target { color: var(--red); }
+.display-tag { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 4px; min-width: 0; margin-inline-start: 2px; padding: 1px 7px; border: 1px solid var(--line); border-radius: 10px; color: var(--secondary); font-size: 11.5px; white-space: nowrap; }
+.display-tag svg { width: 12px; height: 12px; }
+.display-tag-name { overflow: hidden; text-overflow: ellipsis; }
+/* No profile that routes links can send links to this rule's profile. */
+.rule-row[data-unreachable] > :is(.rule-mode, .pattern-stack, .destination) { opacity: .4; }
 
 .table-message { padding: 18px 16px; border-bottom: 1px solid var(--line); color: var(--secondary); text-align: center; }
 .table-message strong { color: var(--text); font-weight: 600; }
@@ -268,7 +272,8 @@ body[aria-busy="true"] input:disabled,
 body[aria-busy="true"] select:disabled { opacity: 1; }
 
 @media (max-width: 820px) {
-  :root { --cols: 40px 96px minmax(0, 1fr) 140px 44px 36px; }
+  :root { --cols: 40px 96px minmax(0, 1fr) 180px 44px 36px; }
+  .profiles-head, .profile-row { grid-template-columns: minmax(0, 1fr) minmax(0, 220px) 72px; }
   .master-note { display: none; }
   }
 @media (max-width: 600px) {

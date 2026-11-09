@@ -99,12 +99,13 @@ The extension ID is stabilized as `mfkmhfnhilbgkpjjahamepgciodlagin`, matching t
 
 Click the extension icon to open the options page directly:
 
-- The top bar holds the **Routing** master switch and a **Profiles** menu with one routing switch per Chrome profile. **This profile** marks the current one.
-- The rules table lists shared rules in matching order, each with its match type, URL pattern, destination profile, and switch. Drag a rule's handle, or focus its number and press the arrow keys, to reorder. **Add rule** adds a row at the bottom; deleted rules can be undone.
+- The top bar holds the **Routing** master switch.
+- The rules table lists shared rules in matching order, each with its match type, URL pattern, destination profile, and switch. Drag a rule's handle, or focus its number and press the arrow keys, to reorder. **Add rule** adds a row at the bottom; deleted rules can be undone. A rule is dimmed when no profile that routes links can send links to it.
+- The **Profiles** table below lists every Chrome profile with its display and routing switch. **This profile** marks the current one.
 
 Profile switches control routing **from** that profile, not whether it can receive links. Preferences are stored in the native layer's local JSON file, so any participating profile can manage them. Existing local pauses migrate without overriding a preference already saved centrally. Links from other apps still follow the shared rules.
 
-With more than one display connected, **Open links on** in the Profiles menu picks the display each profile's routed links open on, for example the Mac's built-in screen for Personal. The routed tab joins that profile's window on the display, or opens a new window there; tabs you open yourself never move. If the display isn't connected, links open wherever Chrome puts them.
+With more than one display connected, **Opens links on** in the Profiles table picks the display each profile's routed links open on, for example the Mac's built-in screen for Personal. The routed tab joins that profile's window on the display, or opens a new window there; tabs you open yourself never move. Rules that open in that profile show the display beside it. If the display isn't connected, links open wherever Chrome puts them.
 
 The master switch takes precedence: when it is off, all profile switches show off and are disabled; turning it back on restores their saved preferences. Changes save automatically. Other profiles refresh within one minute; opening the options page syncs immediately. Native routing also checks the latest source-profile preference before launching a link.
 

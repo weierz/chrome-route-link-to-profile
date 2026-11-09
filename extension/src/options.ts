@@ -1,5 +1,5 @@
 import { compiledRegex, firstConversionLoop, hasTargetURL, isSupportedWebURL, matchesRule, RULE_SUGGESTION_KEY, shadowingRule, suggestionForURL, type RuleSuggestion } from "./shared/matcher";
-import { BUILT_IN_DISPLAY, displayChoices } from "./shared/display-placement";
+import { BUILT_IN_DISPLAY, displayChoices, displayName, findDisplay } from "./shared/display-placement";
 import type { ChromeProfile, ExtensionStatus, RouteRule, RouterConfig, RuleSnapshot } from "./shared/types";
 
 let config: RouterConfig | null = null;
@@ -70,9 +70,7 @@ function updateControls(): void {
     select.value = config?.profileDisplays?.[select.dataset.directory!] ?? ANY_DISPLAY;
     select.disabled = isLocked() || isDirty();
   }
-  element<HTMLElement>("profiles-paused").hidden = !config || config.enabled;
-  const routed = config?.enabled ? profiles.filter((profile) => profileEnabled(profile.directory)).length : 0;
-  element<HTMLElement>("profiles-summary").textContent = `${routed}/${profiles.length}`;
+  renderRuleStates();
   const editable = !!config && profiles.length > 0 && !isLocked();
   for (const id of ["add-rule-button", "add-row-button", "routing-enabled"]) {
     element<HTMLButtonElement | HTMLInputElement>(id).disabled = !editable;
@@ -460,30 +458,7 @@ function renderStatus(status: ExtensionStatus): void {
       ? "Chrome couldn’t identify this profile. Sign in to Chrome with a unique account, then try again. Links will open here until the profile is identified."
       : null);
   renderProfiles();
-  renderDisplays();
   renderNotice();
-}
-
-let profileRoster = "";
-function renderProfiles(): void {
-  const roster = JSON.stringify([profiles, currentProfile]);
-  if (roster !== profileRoster) {
-    profileRoster = roster;
-    element<HTMLElement>("profiles-list").replaceChildren(...profiles.map((profile) => {
-      const row = fromTemplate<HTMLLIElement>("profile-template");
-      paintProfile(row.querySelector<HTMLElement>(".profile-row")!, profile.directory);
-      const name = row.querySelector<HTMLElement>(".profile-name")!;
-      name.textContent = profileLabel(profile);
-      if (profile.directory === currentProfile) name.append(textNode("span", "profile-tag", "This profile"));
-      const input = row.querySelector<HTMLInputElement>(".profile-toggle")!;
-      input.id = `profile-toggle-${profile.directory}`;
-      input.setAttribute("aria-label", `Link routing from ${profileLabel(profile)}`);
-      input.dataset.directory = profile.directory;
-      input.addEventListener("change", () => { void saveProfileRouting(input); });
-      return row;
-    }));
-  }
-  element<HTMLElement>("profiles-empty").hidden = profiles.length > 0;
 }
 
 const ANY_DISPLAY = "";
@@ -498,29 +473,70 @@ function displayOptions(chosen: string | undefined): HTMLOptionElement[] {
   return items;
 }
 
-let displayRoster = "";
-function renderDisplays(): void {
+let profileRoster = "";
+function renderProfiles(): void {
   const chosen = Object.values(config?.profileDisplays ?? {});
-  const roster = JSON.stringify([profiles, currentProfile, displayChoices(displays, displayMakers), chosen]);
   // Choosing a display only matters with more than one, or to undo an earlier choice.
-  element<HTMLElement>("displays-section").hidden = profiles.length === 0 || (displays.length < 2 && chosen.length === 0);
-  if (roster === displayRoster) return;
-  displayRoster = roster;
-  element<HTMLElement>("displays-list").replaceChildren(...profiles.map((profile) => {
-    const row = fromTemplate<HTMLLIElement>("display-template");
-    paintProfile(row.querySelector<HTMLElement>(".display-row")!, profile.directory);
+  const showDisplays = displays.length > 1 || chosen.length > 0;
+  element<HTMLElement>("displays-column").style.visibility = showDisplays ? "" : "hidden";
+  element<HTMLElement>("profiles-empty").hidden = profiles.length > 0;
+  const roster = JSON.stringify([profiles, currentProfile, displayChoices(displays, displayMakers), config?.profileDisplays ?? {}, showDisplays]);
+  if (roster === profileRoster) return;
+  profileRoster = roster;
+  element<HTMLElement>("profiles-list").replaceChildren(...profiles.map((profile) => {
+    const row = fromTemplate<HTMLLIElement>("profile-template");
+    paintProfile(row.querySelector<HTMLElement>(".profile-cell")!, profile.directory);
     const name = row.querySelector<HTMLElement>(".profile-name")!;
     name.textContent = profileLabel(profile);
+    if (profile.directory === currentProfile) name.append(textNode("span", "profile-tag", "This profile"));
     const select = row.querySelector<HTMLSelectElement>(".profile-display")!;
     select.id = `profile-display-${profile.directory}`;
     select.dataset.directory = profile.directory;
     select.setAttribute("aria-label", `Display for links opened in ${profileLabel(profile)}`);
     select.append(...displayOptions(config?.profileDisplays?.[profile.directory]));
     select.value = config?.profileDisplays?.[profile.directory] ?? ANY_DISPLAY;
+    select.style.visibility = showDisplays ? "" : "hidden";
     select.addEventListener("change", () => { void saveProfileDisplay(select); });
+    const input = row.querySelector<HTMLInputElement>(".profile-toggle")!;
+    input.id = `profile-toggle-${profile.directory}`;
+    input.setAttribute("aria-label", `Route links clicked in ${profileLabel(profile)}`);
+    input.dataset.directory = profile.directory;
+    input.addEventListener("change", () => { void saveProfileRouting(input); });
     return row;
   }));
   updateControls();
+}
+
+/** A short name for a display choice, for the tag beside a rule's profile. */
+function displayTagName(value: string): string {
+  const display = findDisplay(displays, value);
+  if (display) return display.isInternal ? "Built-in" : displayName(display, displayMakers);
+  return value === BUILT_IN_DISPLAY ? "Built-in" : value.startsWith("id:") ? "Display" : value;
+}
+
+/** Whether any other profile that routes links can send links to this rule. */
+function ruleReachable(rule: RouteRule): boolean {
+  return profiles.some((profile) => profile.directory !== rule.targetProfileDirectory && profileEnabled(profile.directory));
+}
+
+// Display tags and dimming follow profile settings, which change without re-rendering rules.
+function renderRuleStates(): void {
+  for (const rule of config?.rules ?? []) {
+    const row = document.querySelector<HTMLElement>(`#rules-list [data-id="${CSS.escape(rule.id)}"]`);
+    if (!row) continue;
+    const display = config?.profileDisplays?.[rule.targetProfileDirectory];
+    const tag = row.querySelector<HTMLElement>(".display-tag")!;
+    tag.hidden = !display;
+    if (display) {
+      const name = displayTagName(display);
+      tag.querySelector<HTMLElement>(".display-tag-name")!.textContent = name;
+      tag.title = `Opens on ${name}`;
+    }
+    const unreachable = !!config?.enabled && rule.enabled && row.dataset.missing !== "true" && !ruleReachable(rule);
+    row.toggleAttribute("data-unreachable", unreachable);
+    if (unreachable) row.title = "No profile that routes links sends links here";
+    else row.removeAttribute("title");
+  }
 }
 
 async function loadDisplays(): Promise<void> {
@@ -529,7 +545,7 @@ async function loadDisplays(): Promise<void> {
   } catch {
     displays = [];
   }
-  renderDisplays();
+  renderProfiles();
   if (!displays.some((display) => !display.isInternal)) return;
   try {
     const response = await chrome.runtime.sendMessage({ type: "GET_DISPLAY_MAKERS" }) as { displays?: { name: string; maker: string }[] } | undefined;
@@ -537,7 +553,7 @@ async function loadDisplays(): Promise<void> {
   } catch {
     // Without makers the menu shows the model names Chrome reports.
   }
-  renderDisplays();
+  renderProfiles();
 }
 
 async function saveProfileDisplay(select: HTMLSelectElement): Promise<void> {
@@ -1083,25 +1099,8 @@ function setUpMenus(): void {
   }, true);
 }
 
-function toggleProfiles(open: boolean, restoreFocus = false): void {
-  const button = element<HTMLButtonElement>("profiles-button");
-  element<HTMLElement>("profiles-panel").hidden = !open;
-  button.setAttribute("aria-expanded", String(open));
-  if (restoreFocus) button.focus();
-}
-
 document.addEventListener("DOMContentLoaded", () => {
   setUpMenus();
-  const profilesMenu = document.querySelector<HTMLElement>(".profiles-menu")!;
-  element<HTMLButtonElement>("profiles-button").addEventListener("click", () => toggleProfiles(element<HTMLElement>("profiles-panel").hidden === true));
-  document.addEventListener("mousedown", (event) => {
-    // The display menus open outside the panel and must not close it.
-    const target = event.target as Node;
-    if (!profilesMenu.contains(target) && !element<HTMLElement>("select-menu").contains(target)) toggleProfiles(false);
-  });
-  profilesMenu.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !element<HTMLElement>("profiles-panel").hidden) toggleProfiles(false, true);
-  });
   element<HTMLInputElement>("routing-enabled").addEventListener("change", (event) => {
     const input = event.currentTarget;
     if (config && !busy && input instanceof HTMLInputElement) {

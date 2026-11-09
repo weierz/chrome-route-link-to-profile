@@ -14,6 +14,7 @@
       <symbol id="i-check" viewBox="0 0 16 16"><path d="m3.5 8.5 3 3 6-7"/></symbol>
       <symbol id="i-convert" viewBox="0 0 16 16"><path d="M4 3v5.5a1.5 1.5 0 0 0 1.5 1.5h7M10 7l2.5 3-2.5 3"/></symbol>
       <symbol id="i-x" viewBox="0 0 16 16"><path d="m4.5 4.5 7 7m0-7-7 7"/></symbol>
+      <symbol id="i-display" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="8" rx="1.2"/><path d="M6 13.5h4M8 11v2.5"/></symbol>
       <symbol id="i-warn" viewBox="0 0 16 16"><path d="M8 2.5 14 13H2z"/><path d="M8 6.5v3m0 1.8v.01"/></symbol>
     </svg>
 
@@ -25,20 +26,6 @@
           <input id="routing-enabled" class="switch" type="checkbox" role="switch" aria-labelledby="routing-title" aria-describedby="routing-description" disabled>
           <label id="routing-title" for="routing-enabled">Routing</label>
           <span id="routing-description" class="master-note">Loading your rules…</span>
-        </div>
-        <div class="profiles-menu">
-          <button id="profiles-button" class="button" type="button" aria-expanded="false" aria-controls="profiles-panel">Profiles <span id="profiles-summary" class="count"></span></button>
-          <section id="profiles-panel" class="menu profiles-panel" aria-labelledby="profiles-heading" hidden>
-            <h2 id="profiles-heading">Route links from</h2>
-            <p class="panel-note">Turn a profile off to keep links clicked there where they are.</p>
-            <p id="profiles-paused" class="panel-note warn" hidden>Routing is paused for all profiles.</p>
-            <ul id="profiles-list" class="profiles-list" aria-label="Profiles"></ul>
-            <p id="profiles-empty" class="panel-note" hidden>No profiles available.</p>
-            <div id="displays-section" class="panel-section" hidden>
-              <h2 id="displays-heading">Open links on</h2>
-              <ul id="displays-list" class="profiles-list" aria-labelledby="displays-heading"></ul>
-            </div>
-          </section>
         </div>
         <p id="current-profile" class="current-profile">Detecting profile…</p>
       </div>
@@ -89,6 +76,17 @@
         </div>
         <p id="table-foot" class="table-foot" hidden>Checked from top to bottom; the first match wins. Drag <svg aria-hidden="true"><use href="#i-grip"/></svg> or use the arrow keys on a rule’s number to reorder.</p>
       </section>
+
+      <section class="profiles" aria-labelledby="profiles-heading">
+        <div class="rules-toolbar">
+          <h2 id="profiles-heading">Profiles</h2>
+        </div>
+        <div class="table">
+          <div class="profiles-head" aria-hidden="true"><span>Profile</span><span id="displays-column">Opens links on</span><span>Routes links</span></div>
+          <ul id="profiles-list" class="profiles-list" aria-label="Profiles"></ul>
+          <div id="profiles-empty" class="table-message" hidden>No profiles available.</div>
+        </div>
+      </section>
     </main>
 
     <div id="select-menu" class="menu" role="listbox" hidden></div>
@@ -108,29 +106,17 @@
           <span class="convert-line" hidden><svg aria-hidden="true"><use href="#i-convert"/></svg><input class="field mono rule-url" type="text" placeholder="https://example.com/" autocomplete="off" autocapitalize="off" spellcheck="false"></span>
           <span class="url-error" role="alert" hidden></span>
         </span>
-        <span class="destination"><span class="dot" aria-hidden="true"></span><select class="select rule-target"></select></span>
+        <span class="destination"><span class="dot" aria-hidden="true"></span><select class="select rule-target"></select><span class="display-tag" hidden><svg aria-hidden="true"><use href="#i-display"/></svg><span class="display-tag-name"></span></span></span>
         <input class="switch rule-toggle" type="checkbox" role="switch">
         <button class="icon-button rule-delete" type="button" title="Delete rule"><svg aria-hidden="true"><use href="#i-trash"/></svg></button>
       </li>
     </template>
 
     <template id="profile-template">
-      <li>
-        <label class="profile-row">
-          <span class="dot" aria-hidden="true"></span>
-          <span class="profile-name"></span>
-          <input class="switch profile-toggle" type="checkbox" role="switch">
-        </label>
-      </li>
-    </template>
-
-    <template id="display-template">
-      <li>
-        <div class="profile-row display-row">
-          <span class="dot" aria-hidden="true"></span>
-          <span class="profile-name"></span>
-          <select class="select profile-display"></select>
-        </div>
+      <li class="profile-row">
+        <span class="profile-cell"><span class="dot" aria-hidden="true"></span><span class="profile-name"></span></span>
+        <select class="select profile-display"></select>
+        <input class="switch profile-toggle" type="checkbox" role="switch">
       </li>
     </template>
 
