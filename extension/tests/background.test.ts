@@ -13,6 +13,7 @@ const listeners: {
   message?: MessageListener;
   removed?: (tabId: number) => void;
   created?: (tab: chrome.tabs.Tab) => void;
+  updated?: (tabId: number, changeInfo: { url?: string; status?: string }, tab: chrome.tabs.Tab) => void;
 } = {};
 const originalChrome = globalThis.chrome;
 const profiles = [
@@ -168,6 +169,7 @@ beforeAll(async () => {
     tabs: {
       onRemoved: { addListener: (listener: (tabId: number) => void) => { listeners.removed = listener; } },
       onCreated: { addListener: (listener: (tab: chrome.tabs.Tab) => void) => { listeners.created = listener; } },
+      onUpdated: { addListener: (listener: NonNullable<typeof listeners.updated>) => { listeners.updated = listener; } },
       get: async (id: number) => ({ id, windowId: 1 }),
       move: moveTab,
       query: async () => [{ id: 42, windowId: 1 }, { id: 43, windowId: 1 }],
@@ -567,6 +569,19 @@ describe("display placement", () => {
     windowsList = [{ id: 1, left: 1600, top: 50, width: 1200, height: 800, state: "normal", type: "normal", tabs: [{}, {}] }] as chrome.windows.Window[];
     await arrive({ id: 7, pendingUrl: "https://example.com/" });
     expect(createWindow).toHaveBeenCalledWith({ tabId: 7, focused: true, left: 135, top: 95, width: 1200, height: 800 });
+  });
+
+  test("a routed tab whose URL arrives after it opens is still placed", async () => {
+    nativeSnapshot.profileDisplays = { Default: "builtIn" };
+    pendingPlacements = ["https://example.com/"];
+    windowsList = [
+      { id: 1, left: 1600, top: 50, width: 1200, height: 900, state: "normal", type: "normal", tabs: [{}, {}] },
+      { id: 2, left: 100, top: 50, width: 1200, height: 800, state: "normal", type: "normal" },
+    ] as chrome.windows.Window[];
+    listeners.created!({ id: 7, windowId: 1, url: "" } as chrome.tabs.Tab);
+    listeners.updated!(7, { status: "loading" }, { id: 7, windowId: 1, url: "", pendingUrl: "https://example.com/" } as chrome.tabs.Tab);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(moveTab).toHaveBeenCalledWith(7, { windowId: 2, index: -1 });
   });
 
   test("tabs the user opened are never claimed or moved", async () => {

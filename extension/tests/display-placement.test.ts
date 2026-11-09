@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { boundsOnDisplay, findDisplay, planPlacement, type DisplayLike, type WindowLike } from "../src/shared/display-placement";
+import { boundsOnDisplay, displayChoices, displayKey, findDisplay, planPlacement, type DisplayLike, type WindowLike } from "../src/shared/display-placement";
 
 const builtIn: DisplayLike = { id: "1", name: "Built-in Retina Display", isInternal: true,
   bounds: { left: 0, top: 0, width: 1470, height: 956 }, workArea: { left: 0, top: 33, width: 1470, height: 923 } };
@@ -42,5 +42,28 @@ describe("planning a placement", () => {
   test("keeps the window's size when it fits and centres it", () => {
     expect(boundsOnDisplay(external, onBuiltIn)).toEqual({ left: 2150, top: 333, width: 1200, height: 800 });
     expect(boundsOnDisplay(builtIn, { ...onExternal, state: "maximized" })).toEqual(builtIn.workArea);
+  });
+});
+
+describe("listing displays", () => {
+  const twin = (id: string, left: number): DisplayLike => ({ ...external, id, bounds: { ...external.bounds, left } });
+
+  test("lists each display with its size and side of the built-in screen", () => {
+    expect(displayChoices([external, builtIn])).toEqual([
+      { value: "builtIn", label: "Built-in Retina Display · 1470×956" },
+      { value: "DELL U2720Q", label: "DELL U2720Q · 2560×1440, right" },
+    ]);
+  });
+
+  test("tells identical monitors apart by id", () => {
+    const left = twin("7", -2560);
+    const right = twin("8", 1470);
+    const all = [builtIn, left, right];
+    expect(displayChoices(all).map((choice) => choice.value)).toEqual(["builtIn", "id:7", "id:8"]);
+    expect(displayChoices(all).map((choice) => choice.label)).toEqual([
+      "Built-in Retina Display · 1470×956", "DELL U2720Q · 2560×1440, left", "DELL U2720Q · 2560×1440, right",
+    ]);
+    expect(findDisplay(all, displayKey(right, all))).toBe(right);
+    expect(findDisplay([builtIn, left], "id:8")).toBeNull();
   });
 });

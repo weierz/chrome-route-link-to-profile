@@ -1,5 +1,5 @@
 import { compiledRegex, firstConversionLoop, hasTargetURL, isSupportedWebURL, matchesRule, RULE_SUGGESTION_KEY, shadowingRule, suggestionForURL, type RuleSuggestion } from "./shared/matcher";
-import { BUILT_IN_DISPLAY } from "./shared/display-placement";
+import { BUILT_IN_DISPLAY, displayChoices } from "./shared/display-placement";
 import type { ChromeProfile, ExtensionStatus, RouteRule, RouterConfig, RuleSnapshot } from "./shared/types";
 
 let config: RouterConfig | null = null;
@@ -487,20 +487,19 @@ function renderProfiles(): void {
 const ANY_DISPLAY = "";
 
 function displayOptions(chosen: string | undefined): HTMLOptionElement[] {
-  const items = [option(ANY_DISPLAY, "Any display")];
-  const builtIn = displays.find((display) => display.isInternal);
-  const names = [...new Set(displays.filter((display) => !display.isInternal).map((display) => display.name))];
-  items.push(option(BUILT_IN_DISPLAY, builtIn?.name || "Built-in display"));
-  if (!builtIn) items.at(-1)!.textContent += " (disconnected)";
-  items.push(...names.map((name) => option(name, name)));
-  if (chosen && chosen !== BUILT_IN_DISPLAY && !names.includes(chosen)) items.push(option(chosen, `${chosen} (disconnected)`));
+  const choices = displayChoices(displays);
+  const items = [option(ANY_DISPLAY, "Any display"), ...choices.map((choice) => option(choice.value, choice.label))];
+  if (chosen && !choices.some((choice) => choice.value === chosen)) {
+    const name = chosen === BUILT_IN_DISPLAY ? "Built-in display" : chosen.startsWith("id:") ? "Display" : chosen;
+    items.push(option(chosen, `${name} (disconnected)`));
+  }
   return items;
 }
 
 let displayRoster = "";
 function renderDisplays(): void {
   const chosen = Object.values(config?.profileDisplays ?? {});
-  const roster = JSON.stringify([profiles, currentProfile, displays.map((display) => [display.name, display.isInternal]), chosen]);
+  const roster = JSON.stringify([profiles, currentProfile, displayChoices(displays), chosen]);
   // Choosing a display only matters with more than one, or to undo an earlier choice.
   element<HTMLElement>("displays-section").hidden = profiles.length === 0 || (displays.length < 2 && chosen.length === 0);
   if (roster === displayRoster) return;

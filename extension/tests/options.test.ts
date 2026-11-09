@@ -3,7 +3,7 @@ import { Window } from "happy-dom";
 import type { ExtensionStatus, RouterConfig } from "../src/shared/types";
 
 async function setup(missingProfile = false, overrides: Partial<ExtensionStatus> = {}, userAgent?: string, session: Record<string, unknown> = {},
-  displays: { name: string; isInternal: boolean }[] = []) {
+  displays: { id: string; name: string; isInternal: boolean; bounds: { left: number; top: number; width: number; height: number } }[] = []) {
   const window = new Window({
     settings: { disableCSSFileLoading: true, disableJavaScriptFileLoading: true, ...(userAgent ? { navigator: { userAgent } } : {}) },
   });
@@ -606,17 +606,20 @@ describe("toolbar site suggestion", () => {
 });
 
 describe("display choice", () => {
-  const displays = [{ name: "Built-in Retina Display", isInternal: true }, { name: "DELL U2720Q", isInternal: false }];
+  const displays = [
+    { id: "2", name: "DELL U2720Q", isInternal: false, bounds: { left: -200, top: -1440, width: 2560, height: 1440 } },
+    { id: "1", name: "Built-in Retina Display", isInternal: true, bounds: { left: 0, top: 0, width: 1470, height: 956 } },
+  ];
 
   test("is hidden with one display and offers each display with more", async () => {
-    const single = await setup(false, {}, undefined, {}, [displays[0]]);
+    const single = await setup(false, {}, undefined, {}, [displays[1]]);
     expect(single.window.document.getElementById("displays-section")!.hasAttribute("hidden")).toBe(true);
     const ui = await setup(false, {}, undefined, {}, displays);
     const doc = ui.window.document;
     expect(doc.getElementById("displays-section")!.hasAttribute("hidden")).toBe(false);
     const select = doc.getElementById("profile-display-Default") as unknown as HTMLSelectElement;
     expect([...select.options].map((item) => [item.value, item.textContent])).toEqual([
-      ["", "Any display"], ["builtIn", "Built-in Retina Display"], ["DELL U2720Q", "DELL U2720Q"],
+      ["", "Any display"], ["builtIn", "Built-in Retina Display · 1470×956"], ["DELL U2720Q", "DELL U2720Q · 2560×1440, above"],
     ]);
     select.value = "builtIn";
     select.dispatchEvent(new ui.window.Event("change") as unknown as Event);
@@ -628,7 +631,7 @@ describe("display choice", () => {
 
   test("keeps a disconnected choice visible so it can be cleared", async () => {
     const ui = await setup(false, { snapshot: { schemaVersion: 1, revision: 1, enabled: true, rules: [], profileDisplays: { "Profile 1": "LG UltraFine" } } },
-      undefined, {}, [displays[0]]);
+      undefined, {}, [displays[1]]);
     const doc = ui.window.document;
     expect(doc.getElementById("displays-section")!.hasAttribute("hidden")).toBe(false);
     const select = doc.getElementById("profile-display-Profile 1") as unknown as HTMLSelectElement;

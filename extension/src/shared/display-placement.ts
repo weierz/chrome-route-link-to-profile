@@ -13,6 +13,7 @@ export interface DisplayLike {
   id: string;
   name: string;
   isInternal: boolean;
+  isPrimary?: boolean;
   bounds: Bounds;
   workArea: Bounds;
 }
@@ -35,10 +36,44 @@ export type Placement =
   | { action: "moveWindow"; bounds: Bounds }
   | { action: "newWindow"; bounds: Bounds };
 
+// Monitors that share a name are told apart by Chrome's display id.
+const DISPLAY_ID_PREFIX = "id:";
+
+/** How a choice of this display is saved: built-in, its name, or its id when another display shares the name. */
+export function displayKey(display: DisplayLike, displays: DisplayLike[]): string {
+  if (display.isInternal) return BUILT_IN_DISPLAY;
+  const shared = displays.filter((other) => !other.isInternal && other.name === display.name).length > 1;
+  return shared || !display.name ? `${DISPLAY_ID_PREFIX}${display.id}` : display.name;
+}
+
 export function findDisplay(displays: DisplayLike[], preference: string | undefined): DisplayLike | null {
   if (!preference) return null;
   if (preference === BUILT_IN_DISPLAY) return displays.find((display) => display.isInternal) ?? null;
+  if (preference.startsWith(DISPLAY_ID_PREFIX)) {
+    return displays.find((display) => display.id === preference.slice(DISPLAY_ID_PREFIX.length)) ?? null;
+  }
   return displays.find((display) => !display.isInternal && display.name === preference) ?? null;
+}
+
+/** Where a display sits relative to the built-in one, or the main one, as arranged in macOS. */
+function displayPosition(display: DisplayLike, displays: DisplayLike[]): string {
+  const anchor = displays.find((other) => other.isInternal) ?? displays.find((other) => other.isPrimary);
+  if (!anchor || anchor === display) return "";
+  const dx = (display.bounds.left + display.bounds.width / 2) - (anchor.bounds.left + anchor.bounds.width / 2);
+  const dy = (display.bounds.top + display.bounds.height / 2) - (anchor.bounds.top + anchor.bounds.height / 2);
+  if (Math.abs(dx) >= Math.abs(dy)) return dx < 0 ? "left" : "right";
+  return dy < 0 ? "above" : "below";
+}
+
+/** Every connected display, built-in first then left to right, with labels that tell them apart. */
+export function displayChoices(displays: DisplayLike[]): { value: string; label: string }[] {
+  return [...displays]
+    .sort((a, b) => Number(b.isInternal) - Number(a.isInternal) || a.bounds.left - b.bounds.left || a.bounds.top - b.bounds.top)
+    .map((display) => {
+      const name = display.name || (display.isInternal ? "Built-in display" : "Display");
+      const details = [`${display.bounds.width}×${display.bounds.height}`, displayPosition(display, displays)].filter(Boolean);
+      return { value: displayKey(display, displays), label: `${name} · ${details.join(", ")}` };
+    });
 }
 
 function overlap(a: Bounds, b: Bounds): number {

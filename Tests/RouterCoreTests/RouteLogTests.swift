@@ -49,3 +49,20 @@ import Testing
     probe.mark("replied", at: 2_000)
     #expect(RouteLog.entry(request: request, response: .success, probe: probe)?["operation"] as? String == "health")
 }
+
+@Test func routeLogRecordsEveryPlacementClaim() {
+    var request = NativeRequest(operation: "claimPlacements")
+    request.profileDirectory = "Default"
+    request.urls = ["https://example.com/", "https://example.org/"]
+    var response = NativeResponse.success
+    response.claimedUrls = ["https://example.com/"]
+    response.display = DisplayPreference.builtIn
+    let probe = RouteProbe()
+    probe.mark("replied", at: 1_010)
+    let entry = RouteLog.entry(request: request, response: response, probe: probe)
+    #expect(entry?["profile"] as? String == "Default")
+    #expect(entry?["tabs"] as? Int == 2)
+    #expect(entry?["claimed"] as? Int == 1)
+    #expect(entry?["display"] as? String == "builtIn")
+    #expect(!(entry?.description.contains("example") ?? true))
+}

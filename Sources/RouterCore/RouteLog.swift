@@ -65,6 +65,8 @@ public enum RouteLog {
     public static func entry(request: NativeRequest?, response: NativeResponse, probe: RouteProbe) -> [String: Any]? {
         let trace = request?.trace
         let isRoute = request?.operation == "routeUrl"
+        // Every claim is logged, so a routed link that stayed on the wrong display can be traced.
+        let isClaim = request?.operation == "claimPlacements"
         let origin = trace?.clickedAt ?? trace?.sentAt ?? probe.marks.first?.at ?? now()
         var stages: [(String, Double)] = []
         if let trace {
@@ -76,7 +78,7 @@ public enum RouteLog {
         }
         stages += probe.marks.map { ($0.stage, $0.at) }
         let total = (stages.map(\.1).max() ?? origin) - origin
-        if !isRoute && total < slowRequestMs { return nil }
+        if !isRoute && !isClaim && total < slowRequestMs { return nil }
 
         var offsets: [String: Int] = [:]
         for (name, value) in stages { offsets[name] = Int((value - origin).rounded()) }
@@ -104,6 +106,12 @@ public enum RouteLog {
                 // A worker that started just before the request was woken by it.
                 entry["workerAgeMs"] = Int((received - started).rounded())
             }
+        }
+        if isClaim {
+            if let profile = request?.profileDirectory { entry["profile"] = profile }
+            entry["tabs"] = request?.urls?.count ?? 0
+            entry["claimed"] = response.claimedUrls?.count ?? 0
+            if let display = response.display { entry["display"] = display }
         }
         if isRoute {
             if let host = request?.url.flatMap(URL.init(string:))?.host { entry["host"] = host }

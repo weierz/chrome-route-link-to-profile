@@ -861,7 +861,10 @@ async function handleMessage(message: RuntimeMessage, sender: chrome.runtime.Mes
 // Routed links arrive as tabs Chrome opens from the command line, in whichever window
 // it picks. Tabs opened from a page have an opener and are never routed arrivals.
 const PLACEMENT_BATCH_MS = 150;
+const PLACEMENT_WATCH_MS = 10_000;
 const placementCandidates = new Map<number, string>();
+// Tabs opened without an opener, and when, until their first web URL is known.
+const newTabs = new Map<number, number>();
 let placementTimer: ReturnType<typeof setTimeout> | undefined;
 
 function placementURL(tab: chrome.tabs.Tab): string | null {
@@ -938,6 +941,23 @@ async function placeTab(tabId: number, display: string): Promise<void> {
 }
 
 chrome.tabs.onCreated.addListener((tab) => {
+  if (placementURL(tab)) {
+    queuePlacementCandidates([tab]);
+  } else if (typeof tab.id === "number" && typeof tab.openerTabId !== "number" && !tab.incognito) {
+    // Chrome can add a tab for a link from the command line before its URL is set.
+    newTabs.set(tab.id, Date.now());
+  }
+});
+
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  const createdAt = newTabs.get(tabId);
+  if (createdAt === undefined || !(changeInfo.url || changeInfo.status)) return;
+  if (Date.now() - createdAt > PLACEMENT_WATCH_MS) {
+    newTabs.delete(tabId);
+    return;
+  }
+  if (!placementURL(tab)) return;
+  newTabs.delete(tabId);
   queuePlacementCandidates([tab]);
 });
 
@@ -988,6 +1008,7 @@ chrome.webNavigation.onErrorOccurred.addListener((details) => {
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
+  newTabs.delete(tabId);
   void removeNavigationBypass(tabId);
   void handleClosedSourceRoute(tabId);
 });
