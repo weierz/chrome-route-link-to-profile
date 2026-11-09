@@ -101,7 +101,7 @@ Click the extension icon to open the options page directly:
 
 - The top bar holds the **Routing** master switch.
 - The rules table lists shared rules in matching order, each with its match type, URL pattern, destination profile, and switch. Drag a rule's handle, or focus its number and press the arrow keys, to reorder. **Add rule** adds a row at the bottom; deleted rules can be undone. A rule is dimmed when no profile that routes links can send links to it.
-- The **Profiles** table below lists every Chrome profile with its display and routing switch. **This profile** marks the current one.
+- The **Profiles** table above the rules lists every Chrome profile with its display and routing switch. **This profile** marks the current one.
 
 Profile switches control routing **from** that profile, not whether it can receive links. Preferences are stored in the native layer's local JSON file, so any participating profile can manage them. Existing local pauses migrate without overriding a preference already saved centrally. Links from other apps still follow the shared rules.
 
