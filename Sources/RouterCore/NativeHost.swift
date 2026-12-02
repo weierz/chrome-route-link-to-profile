@@ -56,6 +56,8 @@ public struct NativeHost: Sendable {
         case "health":
             _ = try store.load()
             response.appVersion = Product.version
+            // The extension checks health every minute, so a Chrome update is warmed long before the next click.
+            ChromeWarmup(paths: paths).warmIfUpdated()
         case "openPrivacySettings":
             try openPrivacySettings()
         case "listProfiles":

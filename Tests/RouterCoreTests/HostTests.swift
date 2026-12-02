@@ -124,3 +124,24 @@ private func writePackage(_ source: URL, _ value: String) throws {
     #expect(throws: RouterError.self) { try Installation.deployExtension(from: source, to: destination) }
     #expect(try String(contentsOf: destination.appendingPathComponent("background.js"), encoding: .utf8) == "old")
 }
+
+@Test func chromeIsWarmedOncePerInstalledVersion() throws {
+    let root = try temporaryDirectory()
+    let app = root.appendingPathComponent("Google Chrome.app/Contents")
+    try FileManager.default.createDirectory(at: app.appendingPathComponent("MacOS"), withIntermediateDirectories: true)
+    let executable = app.appendingPathComponent("MacOS/Google Chrome")
+    let runs = root.appendingPathComponent("runs")
+    try "#!/bin/sh\necho \"$1\" >> '\(runs.path)'\n".write(to: executable, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+    func install(_ version: String) throws {
+        try (["CFBundleShortVersionString": version] as NSDictionary).write(to: app.appendingPathComponent("Info.plist"))
+    }
+    let warmup = ChromeWarmup(paths: AppPaths(supportDirectory: root.appendingPathComponent("support"), chromeUserDataDirectory: root,
+                                              nativeHostManifestDirectory: root, chromeExecutable: executable))
+    try install("1.0")
+    #expect(warmup.warmIfUpdated())
+    #expect(!warmup.warmIfUpdated())
+    try install("1.1")
+    #expect(warmup.warmIfUpdated())
+    #expect(try String(contentsOf: runs, encoding: .utf8) == "--version\n--version\n")
+}

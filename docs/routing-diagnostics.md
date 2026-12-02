@@ -53,6 +53,8 @@ The native helper appends one JSON line per routed link to `~/Library/Logs/Profi
 | `chromeExited` | That process handed the link to the running browser and exited (`chromeStillRunning` after 8 s). |
 | `replied` | The helper replied to the extension. |
 
+A multi-second `chromeStarted→chromeExited` right after Chrome updated itself is macOS loading and verifying the new, uncached Chrome binary while the old version still runs. The helper's `health` check runs `Google Chrome --version` once per installed version (recorded in `warmed-chrome-version` in the support folder) so that cost lands on the per-minute refresh instead of a click.
+
 `slowest` names the largest gap between consecutive stages. The destination tab appears shortly after `chromeExited`; a fast `chromeExited` with a late window points at the browser itself. Show the latest routes with:
 
 ```sh
