@@ -41,19 +41,20 @@ export function hasTargetURL(rule: RouteRule): boolean {
   return typeof rule.targetURL === "string" && rule.targetURL !== "";
 }
 
-/** A rule that only converts the URL, leaving it in the profile it was opened in. */
 const regexCache = new Map<string, RegExp | null>();
 
 /** The case-insensitive regex for a pattern, or null when it isn't valid. */
 export function compiledRegex(pattern: string): RegExp | null {
-  if (!regexCache.has(pattern)) {
-    let regex: RegExp | null = null;
+  let regex = regexCache.get(pattern);
+  if (regex === undefined) {
+    regex = null;
     try { regex = new RegExp(pattern, "i"); } catch { /* Invalid patterns match nothing. */ }
     regexCache.set(pattern, regex);
   }
-  return regexCache.get(pattern)!;
+  return regex;
 }
 
+/** A rule that only converts the URL, leaving it in the profile it was opened in. */
 export function isRedirectRule(rule: RouteRule): boolean {
   return rule.targetProfileDirectory === "" && hasTargetURL(rule);
 }
@@ -67,7 +68,6 @@ export function redirectLoops(rule: RouteRule, targetURL = rule.targetURL ?? "")
   }
 }
 
-/** Redirect-only rules need no profile; routing rules need their destination to exist. */
 /**
  * Follows `start`'s converted URL through `rules` the way navigation does (the first matching
  * rule wins, and its conversion is matched again) and returns the rules that would keep
@@ -99,6 +99,7 @@ export function firstConversionLoop(rules: RouteRule[], profiles?: ChromeProfile
   return null;
 }
 
+/** Redirect-only rules need no profile; routing rules need their destination to exist. */
 export function hasAvailableTarget(rule: RouteRule, profiles?: ChromeProfile[]): boolean {
   return isRedirectRule(rule) || !profiles || profiles.some((profile) => profile.directory === rule.targetProfileDirectory);
 }
@@ -122,8 +123,20 @@ export function matchesRule(rule: RouteRule, url: URL): boolean {
     return (prefix.includes("://") ? href : href.slice(url.protocol.length + 2)).startsWith(prefix);
   }
 
-  const normalizedPattern = normalizedURLString(pattern);
+  const normalizedPattern = normalizedPatternURL(pattern);
   return normalizedPattern !== null && normalizedPattern === url.href;
+}
+
+const normalizedPatternCache = new Map<string, string | null>();
+
+// Equals patterns are parsed once rather than on every URL they are matched against.
+function normalizedPatternURL(pattern: string): string | null {
+  let normalized = normalizedPatternCache.get(pattern);
+  if (normalized === undefined) {
+    normalized = normalizedURLString(pattern);
+    normalizedPatternCache.set(pattern, normalized);
+  }
+  return normalized;
 }
 
 // The full URLs a starts-with pattern can begin; one without a scheme covers both.

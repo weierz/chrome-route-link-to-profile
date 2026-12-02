@@ -512,6 +512,28 @@ test("unrelated edits save when an old destination is missing, without installin
   expect(dynamicRules[0].condition.regexFilter).toContain("updated");
 });
 
+test("an unchanged refresh keeps the installed redirects, and reinstalls any that went missing", async () => {
+  const update = spyOn(chrome.declarativeNetRequest, "updateDynamicRules");
+  try {
+    await message({ type: "REFRESH" });
+    expect(dynamicRules).toHaveLength(1);
+    update.mockClear();
+    await message({ type: "REFRESH" });
+    expect(update).not.toHaveBeenCalled();
+    expect(dynamicRules).toHaveLength(1);
+    dynamicRules = [];
+    await message({ type: "REFRESH" });
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(dynamicRules).toHaveLength(1);
+    nativeSnapshot.rules[0].pattern = "changed.example";
+    await message({ type: "REFRESH" });
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(dynamicRules[0].condition.regexFilter).toContain("changed");
+  } finally {
+    update.mockRestore();
+  }
+});
+
 
 test("a click to a known missing destination keeps the source tab open and does not dispatch", async () => {
   localState.profiles = [profiles[0]];

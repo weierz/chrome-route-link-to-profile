@@ -104,12 +104,33 @@ async function pruneRouteTimings(): Promise<void> {
   if (expired.length) await chrome.storage.session.remove(expired);
 }
 
+// A route writes several stages in quick succession; one prune at a time covers them all.
+let pruning: Promise<void> | null = null;
+let pruneAgain = false;
+function schedulePruneRouteTimings(): Promise<void> {
+  if (pruning) {
+    pruneAgain = true;
+    return pruning;
+  }
+  pruning = (async () => {
+    try {
+      do {
+        pruneAgain = false;
+        await pruneRouteTimings();
+      } while (pruneAgain);
+    } finally {
+      pruning = null;
+    }
+  })();
+  return pruning;
+}
+
 async function persistRouteTiming(record: RouteTimingRecord): Promise<void> {
   try {
     // Separate stage keys let writes run without delaying a close or native launch,
     // and prevent an earlier write from overwriting a later stage.
     await chrome.storage.session.set({ [`${ROUTE_TIMING_PREFIX}${record.routeId}:${record.stage}`]: record });
-    await pruneRouteTimings();
+    await schedulePruneRouteTimings();
   } catch {
     // Optional diagnostics must never affect routing.
   }
@@ -222,7 +243,15 @@ async function updateActionStatus(): Promise<void> {
   await chrome.action.setBadgeText({ text: ready ? "" : "!" });
 }
 
+// What the last sync installed, so the minute refresh skips Chrome's rule rebuild when nothing changed.
+let installedNavigationRules: { key: string; ids: string } | null = null;
+
+function ruleIdsKey(rules: { id: number }[]): string {
+  return rules.map((rule) => rule.id).sort((left, right) => left - right).join(",");
+}
+
 async function clearNavigationRedirectRules(): Promise<void> {
+  installedNavigationRules = null;
   const existingRules = await chrome.declarativeNetRequest.getDynamicRules();
   if (existingRules.length === 0) return;
   await chrome.declarativeNetRequest.updateDynamicRules({
@@ -243,22 +272,23 @@ async function syncNavigationRedirectRules(
     profiles,
     profileRoutingEnabled,
   );
-  const supportedRules = [];
-  for (const rule of candidates) {
-    const support = await chrome.declarativeNetRequest.isRegexSupported({
-      regex: rule.condition.regexFilter,
-      isCaseSensitive: rule.condition.isUrlFilterCaseSensitive,
-      requireCapturing: rule.action.type === "redirect" && "regexSubstitution" in rule.action.redirect,
-    });
-    // Chrome's regex engine lacks some JavaScript syntax; such a regex rule still routes clicked links.
-    if (!support.isSupported) continue;
-    supportedRules.push(rule);
-  }
+  const key = JSON.stringify(candidates);
   const existingRules = await chrome.declarativeNetRequest.getDynamicRules();
+  const installed = installedNavigationRules;
+  if (installed && installed.key === key && installed.ids === ruleIdsKey(existingRules)) return;
+  const supported = await Promise.all(candidates.map((rule) => chrome.declarativeNetRequest.isRegexSupported({
+    regex: rule.condition.regexFilter,
+    isCaseSensitive: rule.condition.isUrlFilterCaseSensitive,
+    requireCapturing: rule.action.type === "redirect" && "regexSubstitution" in rule.action.redirect,
+  })));
+  // Chrome's regex engine lacks some JavaScript syntax; such a regex rule still routes clicked links.
+  const supportedRules = candidates.filter((_, index) => supported[index].isSupported);
+  installedNavigationRules = null;
   await chrome.declarativeNetRequest.updateDynamicRules({
     removeRuleIds: existingRules.map((rule) => rule.id),
     addRules: supportedRules,
   });
+  installedNavigationRules = { key, ids: ruleIdsKey(supportedRules) };
 }
 
 async function applyNavigationRules(
